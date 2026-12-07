@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using ConsoleAppFramework;
 using ICSharpCode.SharpZipLib.Zip;
 
 namespace DnZip
@@ -14,10 +16,26 @@ namespace DnZip
     /// Create a ZIP archive from one or more files or directories.
     /// </summary>
     /// <param name="archiveFilePath">Output path of the ZIP archive to create.</param>
-    /// <param name="sourcePaths">One or more files or directories to archive.</param>
-    /// <param name="recurse">-r, Include subdirectories recursively.</param>
+    /// <param name="recursePaths">-r, Include subdirectories recursively.</param>
     /// <param name="encrypt">-e, Prompt for a password and create an encrypted ZIP archive.</param>
     /// <param name="noDirEntries">-D, Do not create entries for directories.</param>
+    /// <param name="sourcePaths">One or more files or directories to archive.</param>
+    public int Compress(
+      [Argument] string archiveFilePath,
+      bool recursePaths = false,
+      bool encrypt = false,
+      bool noDirEntries = false,
+      [Argument] params string[] sourcePaths)
+    {
+      return Compress(archiveFilePath, sourcePaths, recursePaths, encrypt, noDirEntries);
+    }
+
+    internal static string[] OrderOptionsBeforePaths(string[] args)
+    {
+      // ConsoleAppFramework binds the remaining arguments to the positional params array.
+      return args.OrderBy(arg => arg.Length > 1 && arg[0] == '-' && !char.IsDigit(arg[1]) ? 0 : 1).ToArray();
+    }
+
     public int Compress(
       string archiveFilePath,
       string[] sourcePaths,
@@ -26,7 +44,11 @@ namespace DnZip
       bool noDirEntries = false)
     {
       if (string.IsNullOrEmpty(archiveFilePath)) return 1;
-      if (sourcePaths.Length == 0) return 1;
+      if (sourcePaths.Length == 0)
+      {
+        Console.WriteLine("Error: Specify at least one source path.");
+        return 1;
+      }
 
       var sources = ResolveSources(sourcePaths);
       if (sources is null)
@@ -46,7 +68,8 @@ namespace DnZip
 
       try
       {
-        _archiveService.CreateArchive(new FileInfo(archiveFilePath), sources, recurse, password, noDirEntries);
+        var outputPath = Path.HasExtension(archiveFilePath) ? archiveFilePath : archiveFilePath + ".zip";
+        _archiveService.CreateArchive(new FileInfo(outputPath), sources, recurse, password, noDirEntries);
       }
       catch (Exception e)
       {

@@ -1,109 +1,108 @@
 # DnZip
 
-DnZip is a .NET command-line tool for creating ZIP archives from one or more files and directories, with optional recursive directory inclusion and password-based encryption.
+DnZip は、複数のファイルやディレクトリを ZIP にまとめる .NET コマンドラインツールです。サブディレクトリの再帰収録やパスワードによる暗号化に対応しています。
 
-It is intended as a simple alternative to the default Windows ZIP workflow, especially when you need encrypted archives from the command line.
+Windows でコマンドラインから暗号化 ZIP を作成したい場合などに利用できます。
 
-Package: [DnZip on NuGet](https://www.nuget.org/packages/DnZip)
+NuGet でグローバルツールまたはローカルツールとして配布しています。[DnZip on NuGet](https://www.nuget.org/packages/DnZip)
 
-DnZip is distributed as a .NET global/local tool package.
+## 機能
 
-## Features
+- 1つ以上のファイルやディレクトリを ZIP にまとめる
+- サブディレクトリを再帰的に収録する
+- プロンプトで入力したパスワードで ZIP を暗号化する
+- `zip -D` と同様にディレクトリエントリを省略する
+- Windows のアーカイブツールとの互換性のため、エントリ名のエンコードに Shift_JIS を指定する
 
-- Create a ZIP archive from one or more files and directories
-- Include subdirectories recursively
-- Encrypt the archive with a password prompt
-- Omit directory entries like `zip -D`
-- Use Shift_JIS entry encoding for better compatibility with common Windows archive tools
+## インストール
 
-## Installation
-
-You can install DnZip as a .NET tool:
+グローバルツールとしてインストールする場合は、次のコマンドを実行します。
 
 ```sh
 dotnet tool install --global DnZip
 ```
 
-You can also install it locally for a specific repository:
+リポジトリにローカルツールとして追加する場合は、次のコマンドを実行します。
 
 ```sh
 dotnet new tool-manifest
 dotnet tool install DnZip
 ```
 
-If you want to update an existing installation:
+インストール済みのグローバルツールは、次のコマンドで更新できます。
 
 ```sh
 dotnet tool update --global DnZip
 ```
 
-## Usage
+## 使い方
 
-### Syntax
+### 構文
 
 ```sh
 dnzip [options] <archiveFilePath> <sourcePath> [sourcePath...]
 ```
 
-### Arguments
+### 引数
 
-| Argument | Description |
+出力先と収録元は位置引数で指定します。オプションは位置引数の前後に指定できます。
+
+| 引数 | 説明 |
 | -- | -- |
-| `archiveFilePath` | Output path of the ZIP archive to create |
-| `sourcePath` | One or more files or directories to archive |
+| `archiveFilePath` | ZIP の出力先。拡張子がなければ `.zip` を付け、指定済みの拡張子は維持します。 |
+| `sourcePath` | 収録するファイルまたはディレクトリを1つ以上指定します。 |
 
-### Options
+### オプション
 
-| Option | Description |
+| オプション | 説明 |
 | -- | -- |
-| `-r`, `--recurse` | Include subdirectories recursively |
-| `-e`, `--encrypt` | Prompt for a password and create an encrypted ZIP archive |
-| `-D`, `--no-dir-entries` | Do not create directory entries |
+| `-r`, `--recurse-paths` | サブディレクトリを再帰的に収録する |
+| `-e`, `--encrypt` | パスワードを入力して ZIP を暗号化する |
+| `-D`, `--no-dir-entries` | ディレクトリエントリを省略する |
 
-### Examples
+### 実行例
 
-Create a ZIP file from a directory:
+`a.txt` を収録した `output.zip` を作成します。
 
 ```sh
-dnzip output.zip ./data
+dnzip output a.txt
 ```
 
-Create a ZIP file including subdirectories:
+サブディレクトリを含めて ZIP を作成します。
 
 ```sh
-dnzip output.zip ./data --recurse
+dnzip output.zip ./data --recurse-paths
 ```
 
-Create an encrypted ZIP file:
+暗号化 ZIP を作成します。
 
 ```sh
 dnzip output.zip ./data --encrypt
 ```
 
-Create an encrypted ZIP file including subdirectories:
+サブディレクトリを含めて暗号化 ZIP を作成します。
 
 ```sh
-dnzip output.zip ./data --recurse --encrypt
+dnzip output.zip ./data --recurse-paths --encrypt
 ```
 
-Create a ZIP file from multiple inputs:
+複数のファイルやディレクトリを1つの ZIP にまとめます。
 
 ```sh
-dnzip output.zip ./docs ./src/appsettings.json ./assets --recurse
+dnzip output.zip ./docs ./src/appsettings.json ./assets --recurse-paths
 ```
 
-Create a ZIP file without directory entries, like `zip -D`:
+`zip -D` と同様に、ディレクトリエントリを省略します。
 
 ```sh
-dnzip output.zip ./data --recurse --no-dir-entries
+dnzip output.zip ./data --recurse-paths --no-dir-entries
 ```
 
-## Behavior
+## 終了コードとパスワード入力
 
-- Returns exit code `0` on success
-- Returns exit code `1` on failure
-- Prints an error message if any source path does not exist
-- Prompts twice for password confirmation when `--encrypt` is used
+- 成功時は `0`、失敗時は `1` を返します。
+- 指定した収録元が存在しない場合は、エラーを表示します。
+- `--encrypt` を指定すると、確認のためパスワードを2回入力します。
 
 ## 開発コマンド
 
