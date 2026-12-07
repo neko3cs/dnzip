@@ -21,6 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="DnZip.Tests" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <PackageReference Include="ConsoleAppFramework" Version="5.7.13">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
