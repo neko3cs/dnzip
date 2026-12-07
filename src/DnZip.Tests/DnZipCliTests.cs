@@ -45,6 +45,31 @@ namespace DnZip.Tests
     }
 
     [Theory]
+    [InlineData(false, false, "data/", "single.txt")]
+    [InlineData(false, true, "single.txt")]
+    [InlineData(true, false, "data/", "data/a.txt", "data/empty/", "data/sub/", "data/sub/b.txt", "single.txt")]
+    [InlineData(true, true, "data/a.txt", "data/sub/b.txt", "single.txt")]
+    public async Task Cli_ShouldIncludeExpectedEntriesForDirectoryOptions(
+      bool recursePaths, bool noDirEntries, params string[] expectedEntries)
+    {
+      var nestedDirectory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
+      _workspace.CreateSourceDirectory(Path.Combine("data", "empty"));
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "data", "a.txt"), "direct file");
+      File.WriteAllText(Path.Combine(nestedDirectory.FullName, "b.txt"), "nested file");
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "single.txt"), "explicit file");
+
+      var arguments = new List<string> { "out", "data", "single.txt" };
+      if (recursePaths) arguments.Add("-r");
+      if (noDirEntries) arguments.Add("-D");
+
+      var result = await RunCli(arguments.ToArray());
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal).ShouldBe(expectedEntries);
+    }
+
+    [Theory]
     [InlineData("--recurse")]
     [InlineData("--archive-file-path")]
     [InlineData("--source-paths")]

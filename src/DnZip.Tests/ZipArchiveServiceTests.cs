@@ -13,24 +13,23 @@ namespace DnZip.Tests
     private readonly ZipArchiveService _archiveService = new();
 
     [Fact]
-    public void CreateArchive_ShouldCreateZipFile_WhenSourceDirectoryContainsFiles()
+    public void CreateArchive_ShouldIncludeExplicitFile_WhenRecursePathsIsFalse()
     {
-      var sourceDirectory = _workspace.CreateSourceDirectory("source");
-      var testFile = Path.Combine(sourceDirectory.FullName, "test.txt");
+      var testFile = Path.Combine(_workspace.RootPath, "test.txt");
       File.WriteAllText(testFile, "hello world");
       File.SetLastWriteTime(testFile, new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Local));
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
 
       _archiveService.CreateArchive(
         new FileInfo(archivePath),
-        [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
+        [new ArchiveSource(new FileInfo(testFile), "test.txt")],
         recursePaths: false,
         password: string.Empty,
         noDirEntries: false);
 
       File.Exists(archivePath).ShouldBeTrue();
       var entry = ZipArchiveReader.GetEntries(archivePath).Single();
-      entry.Name.ShouldBe("source/test.txt");
+      entry.Name.ShouldBe("test.txt");
       entry.IsCrypted.ShouldBeFalse();
       entry.Size.ShouldBe(new FileInfo(testFile).Length);
       entry.Content.ShouldBe("hello world");
@@ -38,7 +37,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldNotIncludeSubdirectories_WhenRecursePathsIsFalse()
+    public void CreateArchive_ShouldOnlyIncludeDirectoryEntry_WhenRecursePathsIsFalse()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_flat");
       var subDirectory = Directory.CreateDirectory(Path.Combine(sourceDirectory.FullName, "subdir"));
@@ -53,8 +52,25 @@ namespace DnZip.Tests
         password: string.Empty,
         noDirEntries: false);
 
-      ZipArchiveReader.GetEntries(archivePath).Select(entry => entry.Name)
-        .ShouldBe(["source_flat/root.txt"]);
+      var entry = ZipArchiveReader.GetEntries(archivePath).Single();
+      entry.Name.ShouldBe("source_flat/");
+      entry.IsDirectory.ShouldBeTrue();
+      entry.Size.ShouldBe(0);
+    }
+
+    [Fact]
+    public void CreateArchive_ShouldOmitDirectoryEntryForCurrentDirectory()
+    {
+      var archivePath = Path.Combine(_workspace.RootPath, "current.zip");
+
+      _archiveService.CreateArchive(
+        new FileInfo(archivePath),
+        [new ArchiveSource(new DirectoryInfo(_workspace.RootPath), ".")],
+        recursePaths: false,
+        password: string.Empty,
+        noDirEntries: false);
+
+      ZipArchiveReader.GetEntries(archivePath).ShouldBeEmpty();
     }
 
     [Fact]
@@ -163,11 +179,11 @@ namespace DnZip.Tests
       _archiveService.CreateArchive(
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
-        recursePaths: false,
+        recursePaths: true,
         password: "p@ssw0rd",
         noDirEntries: false);
 
-      var entry = ZipArchiveReader.GetEntries(archivePath, "p@ssw0rd").Single();
+      var entry = ZipArchiveReader.GetEntries(archivePath, "p@ssw0rd").Single(entry => !entry.IsDirectory);
       entry.Name.ShouldBe("source_encrypted/secret.txt");
       entry.IsCrypted.ShouldBeTrue();
       entry.Content.ShouldBe("very secret");
