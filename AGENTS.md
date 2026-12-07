@@ -4,15 +4,19 @@ This document captures the current project-specific guidance for AI agents worki
 
 DnZip is a .NET CLI tool for creating ZIP archives with optional encryption, recursive directory support, multiple input paths, and optional omission of directory entries.
 
-## Build, run, format, and test commands
+## Development commands
 
-The main project is `src/DnZip/DnZip.csproj`.
+When building, testing, or packaging DnZip, AI agents must use the corresponding Makefile target from the repository root. Run `make` for the full target list.
 
-### Build
+- `make build` restores dependencies and builds DnZip in Release.
+- `make test` runs all xUnit tests in Release.
+- `make pack` creates the Release NuGet tool package in `artifacts/packages/`.
+- `make check` runs `format-check`, `build`, `test`, and `pack` in order.
+- `make format` formats the solution.
+- `make coverage` collects coverage under `artifacts/coverage/`. Run `make coverage-report` after collection if ReportGenerator is available.
+- `make mutation-test` requires Stryker.NET and enforces the 80% mutation score threshold.
 
-```bash
-dotnet build src/DnZip/DnZip.csproj
-```
+The Makefile uses `src/DnZip.Tests/` as the working directory for test-related recipes.
 
 ### Run
 
@@ -30,48 +34,6 @@ Example:
 
 ```bash
 dotnet run --project src/DnZip/DnZip.csproj -- output.zip ./data ./assets --recurse
-```
-
-### Format
-
-Prefer formatting the solution, not only the main project:
-
-```bash
-dotnet format src/DnZip.slnx
-```
-
-### Tests
-
-There is an xUnit test project at `src/DnZip.Tests/`.
-
-Always run test-related commands from `src/DnZip.Tests/` so generated artifacts stay near the test project instead of creating `TestResults/` at the repository root.
-
-Run all tests:
-
-```bash
-cd src/DnZip.Tests
-dotnet test
-```
-
-Run coverage collection:
-
-```bash
-cd src/DnZip.Tests
-dotnet test --collect:"XPlat Code Coverage" --results-directory ./TestResults
-```
-
-Generate a coverage report if `reportgenerator` is available:
-
-```bash
-cd src/DnZip.Tests
-reportgenerator -reports:"./TestResults/**/coverage.cobertura.xml" -targetdir:"./TestResults/CoverageReport" -reporttypes:"TextSummary;Html" -filefilters:"-*ConsoleAppFramework*"
-```
-
-Run mutation tests if `dotnet-stryker` is available:
-
-```bash
-cd src/DnZip.Tests
-dotnet stryker --break-at 80
 ```
 
 ## Current code structure
@@ -169,14 +131,14 @@ Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 3. Keep `Program` thin; prefer extracting behavior into classes with explicit dependencies.
 4. If a dependency needs to be faked in tests, introduce an interface and inject it rather than adding static test hooks.
 5. Keep tests focused per class and per responsibility.
-6. Run verification after changes. For test-related work, prefer running commands from `src/DnZip.Tests/`.
+6. Run verification after changes using the applicable Makefile targets.
 7. Do not run `git commit` or `git push` unless the user explicitly asks.
 8. If CLI syntax changes, update `README.md` as part of the same change.
 
 ## Verification checklist
 
 - [ ] Code follows 2-space indentation
-- [ ] `dotnet build` succeeds
+- [ ] `make build` succeeds
 - [ ] No new compiler warnings are introduced
 - [ ] Exit codes remain correct (`0` on success, `1` on failure)
 - [ ] Password prompting stays behind `IPasswordPrompt`

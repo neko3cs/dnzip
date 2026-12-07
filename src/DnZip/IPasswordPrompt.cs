@@ -1,7 +1,7 @@
 namespace DnZip
 {
-    public interface IPasswordPrompt
-    {
-        string ReadPassword(string message);
-    }
+  public interface IPasswordPrompt
+  {
+    string ReadPassword(string message);
+  }
 }

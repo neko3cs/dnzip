@@ -17,7 +17,7 @@ CLI の引数解析と終了コード、入力チェックとパスワード確�
 
 ## テスト環境と外部境界
 
-.NET 10 SDK を利用できる Windows を基準環境とする。入力と出力はテストごとに一時ディレクトリへ分離する。テストおよび計測コマンドは `src/DnZip.Tests/` から実行する。
+.NET 10 SDK を利用できる Windows を基準環境とする。入力と出力はテストごとに一時ディレクトリへ分離する。リポジトリのルートから Makefile のテスト・計測ターゲットを実行する。各ターゲットは `src/DnZip.Tests/` を作業ディレクトリとする。
 
 Linux または WSL には Info-ZIP 3.0 の `zip` と `unzip` を用意する。`ZIPOPT` を設定しない環境で同等の入力とオプションを用い、エントリ名・内容、更新されなかったエントリ、警告の有無と終了コードを比較する。圧縮済みの ZIP 全体のバイト一致は判定条件から外す。
 
@@ -27,12 +27,12 @@ Linux または WSL には Info-ZIP 3.0 の `zip` と `unzip` を用意する。
 
 | 順 | 検証 | 扱いと合格基準 | 正本・実行手段 |
 | --- | --- | --- | --- |
-| 1 | フォーマット | 採用。変更行がリポジトリの C# 書式に従う。 | [AGENTS.md](../AGENTS.md) の書式規約とソリューションを対象とする `dotnet format`。既存差分と区別し、インデントの規約は変更行レビューで確認する。 |
-| 2 | Lint | 採用。ビルドが成功し、新たなコンパイラー警告がゼロ。 | [DnZip.csproj](../src/DnZip/DnZip.csproj) のターゲットと nullable 設定に従い、`dotnet build src/DnZip/DnZip.csproj` を実行する。 |
-| 3 | ユニットテスト | 採用。失敗ゼロ。カバレッジは結合テストと合わせて計測する。 | [DnZip.Tests.csproj](../src/DnZip.Tests/DnZip.Tests.csproj) の xUnit を `dotnet test` で実行する。 |
-| 4 | インテグレーションテスト | 採用。失敗ゼロ。行・分岐カバレッジを変更前後で確認し、理由のない低下を解消する。固定の数値下限は設けない。 | `dotnet test --collect:"XPlat Code Coverage" --results-directory ./TestResults`。対象は DnZip の手書きコード。テストコード、外部ライブラリ、ConsoleAppFramework の生成コード、シナリオ実行は計測から除外する。集計時の生成コード除外には [AGENTS.md](../AGENTS.md) の ReportGenerator ファイルフィルターを用いる。 |
+| 1 | フォーマット | 採用。変更行がリポジトリの C# 書式に従う。 | ソリューションを対象とする `make format-check`。インデントの規約は [AGENTS.md](../AGENTS.md) を参照する。 |
+| 2 | Lint | 採用。ビルドが成功し、新たなコンパイラー警告がゼロ。 | [DnZip.csproj](../src/DnZip/DnZip.csproj) のターゲットと nullable 設定に従い、`make build` を実行する。 |
+| 3 | ユニットテスト | 採用。失敗ゼロ。カバレッジは結合テストと合わせて計測する。 | [DnZip.Tests.csproj](../src/DnZip.Tests/DnZip.Tests.csproj) の xUnit を `make test` で実行する。 |
+| 4 | インテグレーションテスト | 採用。失敗ゼロ。行・分岐カバレッジを変更前後で確認し、理由のない低下を解消する。固定の数値下限は設けない。 | `make coverage`。対象は DnZip の手書きコード。テストコード、外部ライブラリ、ConsoleAppFramework の生成コード、シナリオ実行は計測から除外する。`make coverage-report` は ReportGenerator で生成コードを除外して集計する。 |
 | 5 | シナリオテスト | 採用。公開 CLI、成果物の読み戻し、終了コードを [業務要件](requirements.md#業務要件) と照合し、対象フローの期待結果をすべて満たす。Linux の `zip` との共通範囲は、両方の結果を比較する。 | ビルド済みの `dnzip`、Windows の PowerShell、Linux または WSL の `zip` と `unzip`。 |
-| 6 | ミューテーションテスト | 採用。判断や ZIP 生成のロジックを変更する場合に実施し、ミューテーションスコア 80% を下限とする。 | [AGENTS.md](../AGENTS.md) 記載の `dotnet stryker --break-at 80`。 |
+| 6 | ミューテーションテスト | 採用。判断や ZIP 生成のロジックを変更する場合に実施し、ミューテーションスコア 80% を下限とする。 | `make mutation-test`。 |
 | 7 | セキュリティ検証 | 採用。直接・推移的依存関係で High または Critical の未対処の脆弱性がゼロ。例外は影響範囲・対処期限を記録し、リポジトリ管理者の承認を得る。 | .NET 10 SDK の `dotnet package list --project src/DnZip/DnZip.csproj --vulnerable --include-transitive` と、ファイル出力・パスワード取り扱いのレビュー。ネイティブコード用 Sanitizer は対象外とする。 |
 
 ## 終了条件
