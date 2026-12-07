@@ -26,14 +26,14 @@ dotnet run --project src/DnZip/DnZip.csproj -- <archiveFilePath> <sourcePath> [s
 
 Supported options map to `DnZipCommand.Compress` parameters:
 
-- `-r`, `--recurse`: include subdirectories recursively
+- `-r`, `--recurse-paths`: include subdirectories recursively
 - `-e`, `--encrypt`: encrypt the archive and prompt for a password
 - `-D`, `--no-dir-entries`: do not create directory entries, similar to `zip -D`
 
 Example:
 
 ```bash
-dotnet run --project src/DnZip/DnZip.csproj -- output.zip ./data ./assets --recurse
+dotnet run --project src/DnZip/DnZip.csproj -- output.zip ./data ./assets --recurse-paths
 ```
 
 ## Current code structure
@@ -92,25 +92,22 @@ Do not re-introduce a single large test file that mixes unrelated test classes o
 
 ## Error handling and CLI behavior
 
-- Successful CLI execution should return `0`
-- Failures should return `1`
+- Use the exit codes defined in [the specification](docs/specification.md#エラー通知仕様).
 - Expected user-facing failures should print a clear message instead of crashing silently
-- Unexpected failures at the command layer should be surfaced to the console and converted to exit code `1`
+- Surface unexpected command failures and map them to the applicable exit code.
 
 ## Libraries in use
 
 ### ZIP handling: SharpZipLib
 
 - ZIP creation uses `ICSharpCode.SharpZipLib`
-- Use `Encoding.GetEncoding("Shift_JIS")` for archive entry compatibility with Windows tools
 - Register code pages first with:
 
 ```csharp
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 ```
 
-- Compression level is set to best compression via `zipStream.SetLevel(9)`
-- Use `Path.GetRelativePath` and `ZipEntry.CleanName` when building archive paths
+- Follow [the specification](docs/specification.md) for entry path normalization, encoding, and compression.
 
 ### CLI framework: ConsoleAppFramework
 
@@ -140,6 +137,6 @@ Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 - [ ] Code follows 2-space indentation
 - [ ] `make build` succeeds
 - [ ] No new compiler warnings are introduced
-- [ ] Exit codes remain correct (`0` on success, `1` on failure)
+- [ ] Exit codes match the specification
 - [ ] Password prompting stays behind `IPasswordPrompt`
 - [ ] Tests remain one-file-per-class

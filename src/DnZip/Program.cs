@@ -7,7 +7,7 @@ namespace DnZip
 {
   public class Program
   {
-    static async Task<int> Main(string[] args)
+    internal static async Task<int> Main(string[] args)
     {
       Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
       if (args.Length == 0 && (Console.IsInputRedirected || Console.IsOutputRedirected))
@@ -21,7 +21,15 @@ namespace DnZip
         new ZipArchiveService()
       );
 
-      args = DnZipCommand.OrderOptionsBeforePaths(args);
+      try
+      {
+        args = DnZipCommand.PrepareArguments(args);
+      }
+      catch (ArchiveOperationException e)
+      {
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)e.ExitCode;
+      }
       await ConsoleApp.RunAsync(args, command.Compress);
       // ConsoleAppFramework uses 1 for argument parsing errors.
       return Environment.ExitCode == 1 ? (int)ZipExitCode.InvalidArguments : Environment.ExitCode;

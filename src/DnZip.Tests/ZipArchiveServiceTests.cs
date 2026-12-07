@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -192,6 +193,142 @@ namespace DnZip.Tests
       entry.Content.ShouldBe("very secret");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CreateArchive_ShouldRejectInvalidZipWithoutChangingOutputOrLeavingTemporaryFiles(bool corruptLocalHeader)
+    {
+      var source = new FileInfo(Path.Combine(_workspace.RootPath, "input.txt"));
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "invalid.zip"));
+      File.WriteAllText(source.FullName, "new input");
+      if (corruptLocalHeader)
+      {
+        _archiveService.CreateArchive(output, [new ArchiveSource(source, source.Name)], recursePaths: false,
+          getPassword: () => string.Empty, noDirEntries: false);
+        using var archive = output.OpenWrite();
+        archive.Write(new byte[sizeof(uint)]);
+      }
+      else
+      {
+        File.WriteAllText(output.FullName, "invalid archive");
+      }
+
+      var original = File.ReadAllBytes(output.FullName);
+
+      var error = Should.Throw<ArchiveOperationException>(() =>
+        _archiveService.CreateArchive(output, [new ArchiveSource(source, source.Name)], recursePaths: false,
+          getPassword: () => string.Empty, noDirEntries: false));
+
+      error.ExitCode.ShouldBe(ZipExitCode.InvalidArchive);
+      error.Message.ShouldContain(output.FullName);
+      File.ReadAllBytes(output.FullName).ShouldBe(original);
+      Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CreateArchive_ShouldRejectConflictingEntryNamesBeforeReplacingOutput()
+    {
+      var original = new FileInfo(Path.Combine(_workspace.RootPath, "original.txt"));
+      var replacement = new FileInfo(Path.Combine(_workspace.RootPath, "replacement.txt"));
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "existing.zip"));
+      File.WriteAllText(original.FullName, "old input");
+      File.WriteAllText(replacement.FullName, "new input");
+      _archiveService.CreateArchive(output, [new ArchiveSource(original, "same.txt")], recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+      var originalBytes = File.ReadAllBytes(output.FullName);
+
+      var error = Should.Throw<ArchiveOperationException>(() => _archiveService.CreateArchive(output,
+        [new ArchiveSource(original, "same.txt"), new ArchiveSource(replacement, "same.txt")],
+        recursePaths: false, getPassword: () => string.Empty, noDirEntries: false));
+
+      error.ExitCode.ShouldBe(ZipExitCode.InvalidArguments);
+      error.Message.ShouldContain(original.FullName);
+      error.Message.ShouldContain(replacement.FullName);
+      error.Message.ShouldContain("same.txt");
+      File.ReadAllBytes(output.FullName).ShouldBe(originalBytes);
+    }
+
+    [Theory]
+    [InlineData(FileShare.None, (int)ZipExitCode.ReadError)]
+    [InlineData(FileShare.Read, (int)ZipExitCode.OutputError)]
+    public void CreateArchive_ShouldLeaveOriginalZipIntactWhenOutputIsLocked(FileShare sharing, int exitCode)
+    {
+      if (sharing == FileShare.Read && !OperatingSystem.IsWindows()) return;
+
+      var source = new FileInfo(Path.Combine(_workspace.RootPath, "input.txt"));
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "existing.zip"));
+      var inputs = new[] { new ArchiveSource(source, source.Name) };
+      File.WriteAllText(source.FullName, "old input");
+      _archiveService.CreateArchive(output, inputs, recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+      var original = File.ReadAllBytes(output.FullName);
+      File.WriteAllText(source.FullName, "new input");
+
+      using (output.Open(FileMode.Open, FileAccess.Read, sharing))
+      {
+        var error = Should.Throw<ArchiveOperationException>(() =>
+          _archiveService.CreateArchive(output, inputs, recursePaths: false,
+            getPassword: () => string.Empty, noDirEntries: false));
+
+        ((int)error.ExitCode).ShouldBe(exitCode);
+        error.Message.ShouldStartWith(sharing == FileShare.None
+          ? "Cannot read existing ZIP archive"
+          : "Cannot create or replace output archive");
+        error.Message.ShouldContain(output.FullName);
+      }
+
+      File.ReadAllBytes(output.FullName).ShouldBe(original);
+      Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CreateArchive_ShouldWarnForLockedInputAndLeaveOriginalEntryUntouched()
+    {
+      var source = new FileInfo(Path.Combine(_workspace.RootPath, "input.txt"));
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "existing.zip"));
+      var inputs = new[] { new ArchiveSource(source, source.Name) };
+      File.WriteAllText(source.FullName, "old input");
+      _archiveService.CreateArchive(output, inputs, recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+      var original = File.ReadAllBytes(output.FullName);
+      File.WriteAllText(source.FullName, "new input");
+      using var locked = source.Open(FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+      var skipped = new List<string>();
+
+      var result = _archiveService.CreateArchive(output, inputs, recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false, reportUnreadable: skipped.Add);
+
+      result.HasUnreadableInputs.ShouldBeTrue();
+      result.AddedEntries.ShouldBeEmpty();
+      result.UpdatedEntries.ShouldBeEmpty();
+      skipped.ShouldBe([inputs[0].InputPath]);
+      File.ReadAllBytes(output.FullName).ShouldBe(original);
+      Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CreateArchive_ShouldWriteAndVerifyLargeDeflatedFileAndRemoveScratchFile()
+    {
+      var source = new FileInfo(Path.Combine(_workspace.RootPath, "large.bin"));
+      using (var input = source.Create())
+      {
+        input.SetLength(17 * 1024 * 1024);
+        input.Position = input.Length - 1;
+        input.WriteByte(42);
+      }
+
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "large.zip"));
+      _archiveService.CreateArchive(output, [new ArchiveSource(source, source.Name)], recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+
+      using var archive = new ZipFile(output.FullName);
+      var entry = archive.GetEntry(source.Name);
+      entry.CompressionMethod.ShouldBe(CompressionMethod.Deflated);
+      entry.Size.ShouldBe(source.Length);
+      archive.TestArchive(testData: true).ShouldBeTrue();
+      Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
     [Fact]
     public void CreateArchive_ShouldApplyInfoZipStoredSuffixesCaseSensitively()
     {
@@ -292,6 +429,21 @@ namespace DnZip.Tests
     }
 
     [Fact]
+    public void CreateArchive_ShouldUseUtf8ForNewZipCryptoPasswords()
+    {
+      const string password = "テスト🔑";
+      var file = new FileInfo(Path.Combine(_workspace.RootPath, "a.txt"));
+      File.WriteAllText(file.FullName, "payload");
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "out.zip"));
+
+      _archiveService.CreateArchive(output, [new ArchiveSource(file, file.Name)], false, () => password, false);
+
+      using var archive = new ZipFile(output.FullName, StringCodec.FromCodePage(65001)) { Password = password };
+      using var reader = new StreamReader(archive.GetInputStream(archive[0]));
+      reader.ReadToEnd().ShouldBe("payload");
+    }
+
+    [Fact]
     public void CreateArchive_ShouldKeepUnspecifiedEntriesAndReplaceMatchingEntry()
     {
       var output = Path.Combine(_workspace.RootPath, "output.zip");
@@ -308,13 +460,15 @@ namespace DnZip.Tests
       File.WriteAllText(same, "replacement");
       File.WriteAllText(added, "new content");
 
-      _archiveService.CreateArchive(
+      var result = _archiveService.CreateArchive(
         new FileInfo(output),
         [new ArchiveSource(new FileInfo(same), "same.txt"), new ArchiveSource(new FileInfo(added), "new.txt")],
         recursePaths: false,
         getPassword: () => string.Empty,
         noDirEntries: true);
 
+      result.AddedEntries.ShouldBe(["new.txt"]);
+      result.UpdatedEntries.ShouldBe(["same.txt"]);
       var entries = ZipArchiveReader.GetEntries(output);
       entries.Select(entry => entry.Name).Order(StringComparer.Ordinal)
         .ShouldBe(["empty/", "new.txt", "old.txt", "same.txt"]);
