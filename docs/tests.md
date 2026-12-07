@@ -27,7 +27,7 @@ Linux または WSL には Info-ZIP 3.0 の `zip` と `unzip` を用意する。
 
 | 順 | 検証 | 扱いと合格基準 | 正本・実行手段 |
 | --- | --- | --- | --- |
-| 1 | フォーマット | 採用。変更行がリポジトリの C# 書式に従う。 | [AGENTS.md](../AGENTS.md) の書式規約とソリューションを対象とする `make format`。既存差分と区別し、インデントの規約は変更行レビューで確認する。 |
+| 1 | フォーマット | 採用。変更行がリポジトリの C# 書式に従う。 | ソリューションを対象とする `make format-check`。インデントの規約は [AGENTS.md](../AGENTS.md) を参照する。 |
 | 2 | Lint | 採用。ビルドが成功し、新たなコンパイラー警告がゼロ。 | [DnZip.csproj](../src/DnZip/DnZip.csproj) のターゲットと nullable 設定に従い、`make build` を実行する。 |
 | 3 | ユニットテスト | 採用。失敗ゼロ。カバレッジは結合テストと合わせて計測する。 | [DnZip.Tests.csproj](../src/DnZip.Tests/DnZip.Tests.csproj) の xUnit を `make test` で実行する。 |
 | 4 | インテグレーションテスト | 採用。失敗ゼロ。行・分岐カバレッジを変更前後で確認し、理由のない低下を解消する。固定の数値下限は設けない。 | `make coverage`。対象は DnZip の手書きコード。テストコード、外部ライブラリ、ConsoleAppFramework の生成コード、シナリオ実行は計測から除外する。`make coverage-report` は ReportGenerator で生成コードを除外して集計する。 |

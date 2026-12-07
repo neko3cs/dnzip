@@ -111,7 +111,9 @@ GNU Make と .NET 10 をビルドできる SDK を用意し、リポジトリの
 
 | コマンド | 内容 |
 | --- | --- |
-| `make help` | ターゲットの一覧を表示する |
-| `make build` | Debug 構成で DnZip をビルドする |
-| `make test` | xUnit テストをすべて実行する |
-| `make pack` | Release 構成の NuGet ツールパッケージを `src/DnZip/nupkg/` に作成する |
+| `make` | ターゲットの一覧を表示する |
+| `make build` | 依存関係を復元し、Release 構成でビルドする |
+| `make test` | Release 構成で xUnit テストをすべて実行する |
+| `make coverage` | カバレッジを `artifacts/coverage/` に出力する |
+| `make pack` | NuGet ツールパッケージを `artifacts/packages/` に出力する |
+| `make check` | フォーマット検査、ビルド、テスト、パッケージ作成を順に実行する |

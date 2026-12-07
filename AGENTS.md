@@ -6,16 +6,17 @@ DnZip is a .NET CLI tool for creating ZIP archives with optional encryption, rec
 
 ## Development commands
 
-When building, testing, or packaging DnZip, AI agents must use the corresponding Makefile target from the repository root. Run `make help` for the full target list.
+When building, testing, or packaging DnZip, AI agents must use the corresponding Makefile target from the repository root. Run `make` for the full target list.
 
-- `make build` builds DnZip in Debug.
-- `make test` runs all xUnit tests.
-- `make pack` creates the Release NuGet tool package in `src/DnZip/nupkg/`.
+- `make build` restores dependencies and builds DnZip in Release.
+- `make test` runs all xUnit tests in Release.
+- `make pack` creates the Release NuGet tool package in `artifacts/packages/`.
+- `make check` runs `format-check`, `build`, `test`, and `pack` in order.
 - `make format` formats the solution.
-- `make coverage` collects coverage under `src/DnZip.Tests/TestResults/`. Run `make coverage-report` after collection if ReportGenerator is available.
+- `make coverage` collects coverage under `artifacts/coverage/`. Run `make coverage-report` after collection if ReportGenerator is available.
 - `make mutation-test` requires Stryker.NET and enforces the 80% mutation score threshold.
 
-The Makefile runs test-related recipes from `src/DnZip.Tests/` so their generated artifacts stay with the test project.
+The Makefile uses `src/DnZip.Tests/` as the working directory for test-related recipes.
 
 ### Run
 
