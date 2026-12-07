@@ -15,6 +15,7 @@ namespace DnZip
         new ZipArchiveService()
       );
 
+      args = DnZipCommand.OrderOptionsBeforePaths(args);
       await ConsoleApp.RunAsync(args, command.Compress);
     }
   }
