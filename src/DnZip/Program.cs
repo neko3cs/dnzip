@@ -4,18 +4,18 @@ using ConsoleAppFramework;
 
 namespace DnZip
 {
-    public class Program
+  public class Program
+  {
+    static async Task Main(string[] args)
     {
-        static async Task Main(string[] args)
-        {
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+      Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-            var command = new DnZipCommand(
-              new SharpromptPasswordPrompt(),
-              new ZipArchiveService()
-            );
+      var command = new DnZipCommand(
+        new SharpromptPasswordPrompt(),
+        new ZipArchiveService()
+      );
 
-            await ConsoleApp.RunAsync(args, command.Compress);
-        }
+      await ConsoleApp.RunAsync(args, command.Compress);
     }
+  }
 }
