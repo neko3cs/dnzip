@@ -36,7 +36,7 @@ namespace DnZip.Tests
       entry.IsCrypted.ShouldBeFalse();
       entry.Size.ShouldBe(new FileInfo(testFile).Length);
       entry.Content.ShouldBe("hello world");
-      entry.DateTime.ShouldBe(File.GetLastWriteTime(testFile), TimeSpan.FromSeconds(2));
+      entry.DateTime.ShouldBe(File.GetLastWriteTimeUtc(testFile));
     }
 
     [Fact]
@@ -106,7 +106,7 @@ namespace DnZip.Tests
       var subDirectoryEntry = entries.Single(entry => entry.Name == "source_recurse/subdir/");
       subDirectoryEntry.IsDirectory.ShouldBeTrue();
       subDirectoryEntry.Size.ShouldBe(0);
-      subDirectoryEntry.DateTime.ShouldBe(Directory.GetLastWriteTime(subDirectory.FullName), TimeSpan.FromSeconds(2));
+      subDirectoryEntry.DateTime.ShouldBe(Directory.GetLastWriteTimeUtc(subDirectory.FullName));
 
       entries.Single(entry => entry.Name == "source_recurse/subdir/sub.txt").Content.ShouldBe("sub");
     }
