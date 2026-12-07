@@ -104,3 +104,16 @@ dnzip output.zip ./data --recurse --no-dir-entries
 - Returns exit code `1` on failure
 - Prints an error message if any source path does not exist
 - Prompts twice for password confirmation when `--encrypt` is used
+
+## 開発コマンド
+
+GNU Make と .NET 10 をビルドできる SDK を用意し、リポジトリのルートで実行します。
+
+| コマンド | 内容 |
+| --- | --- |
+| `make` | ターゲットの一覧を表示する |
+| `make build` | 依存関係を復元し、Release 構成でビルドする |
+| `make test` | Release 構成で xUnit テストをすべて実行する |
+| `make coverage` | カバレッジを `artifacts/coverage/` に出力する |
+| `make pack` | NuGet ツールパッケージを `artifacts/packages/` に出力する |
+| `make check` | フォーマット検査、ビルド、テスト、パッケージ作成を順に実行する |
