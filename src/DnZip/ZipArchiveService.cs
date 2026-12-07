@@ -200,6 +200,7 @@ namespace DnZip
     {
       var names = new List<string>();
       var buffer = new byte[81920];
+      var compression = new ZipEntryCompression();
       var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false };
       var finished = false;
       try
@@ -209,7 +210,7 @@ namespace DnZip
           zipStream.Password = password;
         }
 
-        zipStream.SetLevel(9);
+        zipStream.SetLevel(ZipEntryCompression.DeflateLevel);
         foreach (var entry in entries)
         {
           if (entry.Source is FileInfo file)
@@ -221,7 +222,7 @@ namespace DnZip
               continue;
             }
 
-            AddFileEntry(zipStream, input, file, entry.EntryPath, buffer);
+            AddFileEntry(zipStream, input, file, entry.EntryPath, buffer, compression);
           }
           else if (entry.Source is DirectoryInfo directory)
           {
@@ -367,7 +368,13 @@ namespace DnZip
       }
     }
 
-    private static void AddFileEntry(ZipOutputStream zipStream, FileStream input, FileInfo file, string entryPath, byte[] buffer)
+    private static void AddFileEntry(
+      ZipOutputStream zipStream,
+      FileStream input,
+      FileInfo file,
+      string entryPath,
+      byte[] buffer,
+      ZipEntryCompression compression)
     {
       ZipEntry newEntry;
       try
@@ -377,6 +384,30 @@ namespace DnZip
       catch (Exception e) when (e is IOException or UnauthorizedAccessException)
       {
         throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read source file '{file.FullName}': {e.Message}", e);
+      }
+
+      if (ZipEntryCompression.HasStoredSuffix(entryPath))
+      {
+        newEntry.CompressionMethod = CompressionMethod.Stored;
+      }
+      else if (newEntry.Size <= ZipEntryCompression.MaximumProbeSize)
+      {
+        var size = (int)newEntry.Size;
+        try
+        {
+          input.ReadExactly(buffer.AsSpan(0, size));
+          if (input.ReadByte() != -1) throw new IOException("The file grew while it was being read.");
+        }
+        catch (IOException e)
+        {
+          throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read source file '{file.FullName}': {e.Message}", e);
+        }
+
+        newEntry.CompressionMethod = compression.SelectForBufferedFile(buffer, size);
+        zipStream.PutNextEntry(newEntry);
+        zipStream.Write(buffer, 0, size);
+        zipStream.CloseEntry();
+        return;
       }
 
       zipStream.PutNextEntry(newEntry);
