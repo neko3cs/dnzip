@@ -66,7 +66,7 @@ namespace DnZip.Tests
             var subFile = Path.Combine(subDirectory.FullName, "sub.txt");
             File.WriteAllText(rootFile, "root");
             File.WriteAllText(subFile, "sub");
-            File.SetLastWriteTime(subDirectory.FullName, new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Local));
+            Directory.SetLastWriteTime(subDirectory.FullName, new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Local));
             var archivePath = Path.Combine(_workspace.RootPath, "output_recurse.zip");
 
             _archiveService.CreateArchive(
@@ -87,7 +87,7 @@ namespace DnZip.Tests
             var subDirectoryEntry = entries.Single(entry => entry.Name == "source_recurse/subdir/");
             subDirectoryEntry.IsDirectory.ShouldBeTrue();
             subDirectoryEntry.Size.ShouldBe(0);
-            subDirectoryEntry.DateTime.ShouldBe(File.GetLastWriteTime(subDirectory.FullName), TimeSpan.FromSeconds(2));
+            subDirectoryEntry.DateTime.ShouldBe(Directory.GetLastWriteTime(subDirectory.FullName), TimeSpan.FromSeconds(2));
 
             entries.Single(entry => entry.Name == "source_recurse/subdir/sub.txt").Content.ShouldBe("sub");
         }
