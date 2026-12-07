@@ -27,11 +27,17 @@ namespace DnZip
     {
       if (size < 5) return CompressionMethod.Stored;
 
-      // Info-ZIP can choose Stored only before its first Deflate block is flushed.
-      _block.Reset();
-      return FitsInSingleBlock(buffer.AsSpan(0, size)) && _block.GetEncodedSize() >= size
+      var deflatedSize = GetSingleBlockSize(buffer.AsSpan(0, size));
+      return deflatedSize.HasValue && deflatedSize.Value >= size
         ? CompressionMethod.Stored
         : CompressionMethod.Deflated;
+    }
+
+    internal int? GetSingleBlockSize(ReadOnlySpan<byte> data)
+    {
+      // Info-ZIP can choose Stored only before its first Deflate block is flushed.
+      _block.Reset();
+      return FitsInSingleBlock(data) ? _block.GetEncodedSize() : null;
     }
 
     private bool FitsInSingleBlock(ReadOnlySpan<byte> data)

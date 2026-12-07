@@ -88,6 +88,45 @@ namespace DnZip.Tests
     }
 
     [Fact]
+    public async Task Cli_ShouldAcceptBundledRecursionAndDirectoryOptions()
+    {
+      var directory = _workspace.CreateSourceDirectory(Path.Combine("outer", "inner"));
+      File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "nested");
+
+      var result = await RunCli("out", "outer", "-rD");
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe("outer/inner/a.txt");
+    }
+
+    [Fact]
+    public async Task Cli_ShouldTreatOptionsAfterTerminatorAsLiteralPaths()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "-input.txt"), "dash");
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "-9"), "number");
+
+      var result = await RunCli("out", "--", "-input.txt", "-9");
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Select(entry => entry.FullName).ShouldBe(["-input.txt", "-9"]);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldPreserveRepeatedSeparatorsInEntryName()
+    {
+      var directory = _workspace.CreateSourceDirectory("data");
+      File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "source");
+
+      var result = await RunCli("out", "data//a.txt");
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe("data//a.txt");
+    }
+
+    [Fact]
     public async Task Cli_ShouldKeepAbsolutePathHierarchyWithoutTheRoot()
     {
       var directory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
@@ -366,6 +405,7 @@ namespace DnZip.Tests
     [InlineData("--recurse")]
     [InlineData("--archive-file-path")]
     [InlineData("--source-paths")]
+    [InlineData("-9")]
     public async Task Cli_ShouldRejectUnsupportedOptionsAfterSourcePaths(string option)
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source file");
