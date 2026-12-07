@@ -70,6 +70,88 @@ namespace DnZip.Tests
     }
 
     [Theory]
+    [InlineData("./data/a.txt", "data/a.txt")]
+    [InlineData("././data/a.txt", "data/a.txt")]
+    [InlineData(".//data/a.txt", "data/a.txt")]
+    [InlineData("data/sub/../a.txt", "data/sub/../a.txt")]
+    public async Task Cli_ShouldPreserveRelativeHierarchy(string input, string entryName)
+    {
+      _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "data", "a.txt"), "source file");
+
+      var result = await RunCli("out", input);
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe(entryName);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldKeepAbsolutePathHierarchyWithoutTheRoot()
+    {
+      var directory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
+      var input = Path.Combine(directory.FullName, "a.txt");
+      File.WriteAllText(input, "source file");
+      var root = Path.GetPathRoot(input)!;
+
+      var result = await RunCli("out", input);
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe(Path.GetRelativePath(root, input).Replace('\\', '/'));
+    }
+
+    [Fact]
+    public async Task Cli_ShouldDeduplicatePathsFoundByRecursionAndPassedExplicitly()
+    {
+      var directory = _workspace.CreateSourceDirectory("data");
+      File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "source file");
+      var input = Path.Combine("data", "a.txt");
+
+      var result = await RunCli("out", "data", input, input, "-r", "-D");
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe("data/a.txt");
+    }
+
+    [Theory]
+    [InlineData(false, "data/a.txt", "./data/a.txt")]
+    [InlineData(true, "data/a.txt", "./data/a.txt")]
+    [InlineData(true, "data", "./data/a.txt", "-r", "-D")]
+    public async Task Cli_ShouldReportEntryNameCollisionWithoutChangingOutput(
+      bool existingArchive, params string[] inputs)
+    {
+      var directory = _workspace.CreateSourceDirectory("data");
+      File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "source file");
+      var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
+      byte[]? original = null;
+      if (existingArchive)
+      {
+        using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+        {
+          archive.CreateEntry("retained.txt");
+        }
+
+        original = File.ReadAllBytes(archivePath);
+      }
+
+      var result = await RunCli(["out", .. inputs]);
+
+      result.ExitCode.ShouldBe(16, result.Output);
+      result.Output.ShouldContain("map to the same ZIP entry 'data/a.txt'");
+      result.Output.ShouldContain("'./data/a.txt'");
+      if (original is null)
+      {
+        File.Exists(archivePath).ShouldBeFalse();
+      }
+      else
+      {
+        File.ReadAllBytes(archivePath).ShouldBe(original);
+      }
+    }
+
+    [Theory]
     [InlineData("--recurse")]
     [InlineData("--archive-file-path")]
     [InlineData("--source-paths")]

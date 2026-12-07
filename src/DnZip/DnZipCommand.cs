@@ -71,6 +71,11 @@ namespace DnZip
         var outputPath = Path.HasExtension(archiveFilePath) ? archiveFilePath : archiveFilePath + ".zip";
         _archiveService.CreateArchive(new FileInfo(outputPath), sources, recurse, password, noDirEntries);
       }
+      catch (ArchiveEntryNameCollisionException e)
+      {
+        Console.WriteLine($"Error: {e.Message}");
+        return 16;
+      }
       catch (Exception e)
       {
         Console.WriteLine(e);
@@ -108,14 +113,14 @@ namespace DnZip
         if (Directory.Exists(sourcePath))
         {
           var sourceDirectory = new DirectoryInfo(sourcePath);
-          sources.Add(new ArchiveSource(sourceDirectory, BuildEntryPath(sourceDirectory, sourcePath)));
+          sources.Add(new ArchiveSource(sourceDirectory, BuildEntryPath(sourcePath), sourcePath));
           continue;
         }
 
         if (File.Exists(sourcePath))
         {
           var sourceFile = new FileInfo(sourcePath);
-          sources.Add(new ArchiveSource(sourceFile, BuildEntryPath(sourceFile, sourcePath)));
+          sources.Add(new ArchiveSource(sourceFile, BuildEntryPath(sourcePath), sourcePath));
           continue;
         }
 
@@ -126,15 +131,15 @@ namespace DnZip
       return sources;
     }
 
-    private static string BuildEntryPath(FileSystemInfo source, string sourcePath)
+    private static string BuildEntryPath(string sourcePath)
     {
-      if (Path.IsPathRooted(sourcePath))
+      var entryPath = ZipEntry.CleanName(sourcePath).AsSpan();
+      while (entryPath.StartsWith("./", StringComparison.Ordinal))
       {
-        return ZipEntry.CleanName(source.Name);
+        entryPath = entryPath[2..].TrimStart('/');
       }
 
-      var trimmedPath = Path.TrimEndingDirectorySeparator(sourcePath);
-      return ZipEntry.CleanName(trimmedPath);
+      return entryPath.TrimEnd('/').ToString();
     }
   }
 }
