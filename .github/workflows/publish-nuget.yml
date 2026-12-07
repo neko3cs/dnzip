@@ -1,0 +1,56 @@
+name: Publish to NuGet
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build, Test, and Publish to NuGet
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Verify release tag matches project version
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          tag_version="${TAG_NAME#v}"
+          csproj_version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/DnZip/DnZip.csproj | tr -d '\r' | head -n 1)"
+          if [ "$tag_version" != "$csproj_version" ]; then
+            echo "::error::Release tag ($TAG_NAME) does not match DnZip.csproj Version ($csproj_version)."
+            exit 1
+          fi
+          echo "Verified version: $csproj_version"
+
+      - name: Check, test, and pack
+        run: make check
+
+      - name: NuGet Login (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push package to NuGet.org
+        run: |
+          dotnet nuget push artifacts/packages/*.nupkg \
+            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
