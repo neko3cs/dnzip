@@ -188,24 +188,138 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldPreserveOriginalZipWhenWritingAnInputFails()
+    public async Task Cli_ShouldCommitReadableInputsAndKeepOldEntryForLockedInput()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "old entry");
-      var create = await RunCli("out", "first.txt");
+      var lockedPath = Path.Combine(_workspace.RootPath, "locked.txt");
+      File.WriteAllText(lockedPath, "old locked entry");
+      var create = await RunCli("out", "first.txt", "locked.txt");
       create.ExitCode.ShouldBe(0, create.Output);
       var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
-      var originalHash = SHA256.HashData(File.ReadAllBytes(archivePath));
       File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "new entry");
-      var lockedPath = Path.Combine(_workspace.RootPath, "locked.txt");
-      File.WriteAllText(lockedPath, "blocked entry");
+      File.WriteAllText(lockedPath, "blocked replacement");
 
       using var lockedInput = File.Open(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
       var update = await RunCli("out", "first.txt", "locked.txt");
 
-      update.ExitCode.ShouldBe(1, update.Output);
-      update.Output.ShouldContain("locked.txt");
-      SHA256.HashData(File.ReadAllBytes(archivePath)).ShouldBe(originalHash);
+      update.ExitCode.ShouldBe(18, update.Output);
+      update.StandardError.ShouldContain("Warning: Cannot read source path: locked.txt");
+      update.Output.ShouldContain("updating: first.txt");
+      update.Output.ShouldNotContain("updating: locked.txt");
+      var entries = ZipArchiveReader.GetEntries(archivePath);
+      entries.Single(entry => entry.Name == "first.txt").Content.ShouldBe("new entry");
+      entries.Single(entry => entry.Name == "locked.txt").Content.ShouldBe("old locked entry");
       Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Cli_ShouldCommitEmptyZipWhenAllFoundFilesAreUnreadable()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "locked.txt");
+      File.WriteAllText(inputPath, "source content");
+      using var lockedInput = File.Open(inputPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+      var result = await RunCli("out", "locked.txt");
+
+      result.ExitCode.ShouldBe(18, result.Output);
+      result.StandardError.ShouldContain("Warning: Cannot read source path: locked.txt");
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Cli_ShouldWarnAboutMissingInputAndArchiveExistingFile()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
+
+      var result = await RunCli("out", "missing.txt", "a.txt");
+
+      result.ExitCode.ShouldBe(0, result.Output);
+      result.StandardError.ShouldContain("Warning: Source path not found: missing.txt");
+      result.StandardError.ShouldNotContain("adding:");
+      result.Output.ShouldContain("adding: a.txt");
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Single().FullName.ShouldBe("a.txt");
+    }
+
+    [Theory]
+    [InlineData(false, "missing.txt")]
+    [InlineData(false, "empty")]
+    [InlineData(true, "missing.txt")]
+    [InlineData(true, "empty")]
+    public async Task Cli_ShouldLeaveOutputUntouchedWhenNoEntriesMatch(bool existingArchive, string input)
+    {
+      _workspace.CreateSourceDirectory("empty");
+      var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
+      byte[]? originalHash = null;
+      if (existingArchive)
+      {
+        File.WriteAllText(Path.Combine(_workspace.RootPath, "old.txt"), "original");
+        var create = await RunCli("out", "old.txt");
+        create.ExitCode.ShouldBe(0, create.Output);
+        originalHash = SHA256.HashData(File.ReadAllBytes(archivePath));
+      }
+
+      var result = await RunCli("out", input, "-D", "-e");
+
+      result.ExitCode.ShouldBe(12, result.Output);
+      result.StandardError.ShouldContain("Nothing to do");
+      if (originalHash is null)
+      {
+        File.Exists(archivePath).ShouldBeFalse();
+      }
+      else
+      {
+        SHA256.HashData(File.ReadAllBytes(archivePath)).ShouldBe(originalHash);
+      }
+    }
+
+    [Fact]
+    public async Task Cli_ShouldReportOutputErrorWhenParentDirectoryDoesNotExist()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
+
+      var result = await RunCli("missing/out", "a.txt");
+
+      result.ExitCode.ShouldBe(15, result.Output);
+      result.StandardError.ShouldContain("Cannot create output archive");
+      Directory.Exists(Path.Combine(_workspace.RootPath, "missing")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Cli_ShouldReportReadErrorWhenExistingArchiveCannotBeOpened()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
+      var create = await RunCli("out", "a.txt");
+      create.ExitCode.ShouldBe(0, create.Output);
+      using var lockedArchive = File.Open(Path.Combine(_workspace.RootPath, "out.zip"),
+        FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+      var result = await RunCli("out", "a.txt");
+
+      result.ExitCode.ShouldBe(11, result.Output);
+      result.StandardError.ShouldContain("Cannot read existing ZIP archive");
+    }
+
+    [Fact]
+    public async Task Cli_ShouldReportMissingArgumentsWhenInvokedWithoutTerminal()
+    {
+      var result = await RunCli();
+
+      result.ExitCode.ShouldBe(16, result.Output);
+      result.StandardError.ShouldContain("Specify an output archive and source paths");
+    }
+
+    [Fact]
+    public async Task Cli_ShouldReportPasswordErrorWhenStreamsAreRedirected()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
+
+      var result = await RunCli("out", "a.txt", "-e");
+
+      result.ExitCode.ShouldBe(16, result.Output);
+      result.StandardError.ShouldContain("Password input requires an interactive terminal");
+      File.Exists(Path.Combine(_workspace.RootPath, "out.zip")).ShouldBeFalse();
     }
 
     [Fact]
@@ -259,7 +373,7 @@ namespace DnZip.Tests
 
       var result = await RunCli("out", "a.txt", option);
 
-      result.ExitCode.ShouldBe(1);
+      result.ExitCode.ShouldBe(16, result.Output);
       result.Output.ShouldContain($"Argument '{option}' is not recognized.");
       File.Exists(Path.Combine(_workspace.RootPath, "out.zip")).ShouldBeFalse();
     }
@@ -269,11 +383,12 @@ namespace DnZip.Tests
       _workspace.Dispose();
     }
 
-    private async Task<(int ExitCode, string Output)> RunCli(params string[] arguments)
+    private async Task<(int ExitCode, string Output, string StandardError)> RunCli(params string[] arguments)
     {
       var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
       {
         WorkingDirectory = _workspace.RootPath,
+        RedirectStandardInput = true,
         RedirectStandardOutput = true,
         RedirectStandardError = true,
         UseShellExecute = false
@@ -285,10 +400,12 @@ namespace DnZip.Tests
       }
 
       using var process = Process.Start(startInfo)!;
+      process.StandardInput.Close();
       var output = process.StandardOutput.ReadToEndAsync();
       var error = process.StandardError.ReadToEndAsync();
       await process.WaitForExitAsync();
-      return (process.ExitCode, await output + await error);
+      var standardError = await error;
+      return (process.ExitCode, await output + standardError, standardError);
     }
   }
 }

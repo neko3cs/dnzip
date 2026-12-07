@@ -19,7 +19,7 @@ namespace DnZip.Tests
 
       var result = command.Compress(string.Empty, [sourceDirectory.FullName]);
 
-      result.ShouldBe(1);
+      result.ShouldBe(16);
     }
 
     [Fact]
@@ -30,7 +30,7 @@ namespace DnZip.Tests
 
       var result = command.Compress(archivePath, []);
 
-      result.ShouldBe(1);
+      result.ShouldBe(12);
       File.Exists(archivePath).ShouldBeFalse();
     }
 
@@ -41,21 +41,21 @@ namespace DnZip.Tests
       var missingPath = Path.Combine(_workspace.RootPath, "missing");
       var command = CreateCommand();
 
-      using var consoleOut = new StringWriter();
-      var originalOut = Console.Out;
-      Console.SetOut(consoleOut);
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
       try
       {
         var result = command.Compress(archivePath, [missingPath]);
 
-        result.ShouldBe(1);
+        result.ShouldBe(12);
         File.Exists(archivePath).ShouldBeFalse();
-        consoleOut.ToString().ShouldContain($"Error: Source path not found: {missingPath}");
+        consoleError.ToString().ShouldContain($"Warning: Source path not found: {missingPath}");
       }
       finally
       {
-        Console.SetOut(originalOut);
+        Console.SetError(originalError);
       }
     }
 
@@ -120,7 +120,7 @@ namespace DnZip.Tests
       result.ShouldBe(0);
       archiveService.CallCount.ShouldBe(1);
       archiveService.Password.ShouldBe("secret");
-      passwordPrompt.Messages.ShouldBe(new[] { "Enter password: ", "Verify password: " });
+      passwordPrompt.Messages.ShouldBe(new[] { "Enter password", "Verify password" });
     }
 
     [Fact]
@@ -145,20 +145,21 @@ namespace DnZip.Tests
       var archivePath = Path.Combine(_workspace.RootPath, "password-mismatch.zip");
       var command = CreateCommand(new FakePasswordPrompt("first", "second"));
 
-      using var consoleOut = new StringWriter();
-      var originalOut = Console.Out;
-      Console.SetOut(consoleOut);
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
       try
       {
         var result = command.Compress(archivePath, [sourceDirectory.FullName], encrypt: true);
 
-        result.ShouldBe(1);
-        consoleOut.ToString().ShouldContain("Error: Password verification failed.");
+        result.ShouldBe(16);
+        consoleError.ToString().ShouldContain("Error: Password verification failed.");
+        File.Exists(archivePath).ShouldBeFalse();
       }
       finally
       {
-        Console.SetOut(originalOut);
+        Console.SetError(originalError);
       }
     }
 
@@ -173,21 +174,34 @@ namespace DnZip.Tests
       };
       var command = CreateCommand(archiveService: archiveService);
 
-      using var consoleOut = new StringWriter();
-      var originalOut = Console.Out;
-      Console.SetOut(consoleOut);
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
       try
       {
         var result = command.Compress(archivePath, [sourceDirectory.FullName]);
 
-        result.ShouldBe(1);
-        consoleOut.ToString().ShouldContain(nameof(DirectoryNotFoundException));
+        result.ShouldBe(14);
+        consoleError.ToString().ShouldContain("Error: boom");
       }
       finally
       {
-        Console.SetOut(originalOut);
+        Console.SetError(originalError);
       }
+    }
+
+    [Fact]
+    public void TryGetPassword_ShouldRejectEmptyPasswordBeforeConfirmation()
+    {
+      var prompt = new FakePasswordPrompt(string.Empty);
+      var command = CreateCommand(prompt);
+
+      var result = command.TryGetPassword(out var password);
+
+      result.ShouldBeFalse();
+      password.ShouldBeEmpty();
+      prompt.Messages.ShouldBe(["Enter password"]);
     }
 
     [Fact]
@@ -200,7 +214,7 @@ namespace DnZip.Tests
 
       result.ShouldBeFalse();
       password.ShouldBeEmpty();
-      prompt.Messages.ShouldBe(new[] { "Enter password: ", "Verify password: " });
+      prompt.Messages.ShouldBe(new[] { "Enter password", "Verify password" });
     }
 
     [Fact]
@@ -213,7 +227,7 @@ namespace DnZip.Tests
 
       result.ShouldBeTrue();
       password.ShouldBe("same-password");
-      prompt.Messages.ShouldBe(new[] { "Enter password: ", "Verify password: " });
+      prompt.Messages.ShouldBe(new[] { "Enter password", "Verify password" });
     }
 
     public void Dispose()

@@ -1,3 +1,4 @@
+using System;
 using Sharprompt;
 
 namespace DnZip
@@ -6,7 +7,19 @@ namespace DnZip
   {
     public string ReadPassword(string message)
     {
-      return Prompt.Password(message);
+      if (Console.IsInputRedirected || Console.IsOutputRedirected)
+      {
+        throw new InvalidOperationException("Password input requires an interactive terminal.");
+      }
+
+      try
+      {
+        return Prompt.Password(message);
+      }
+      catch (PromptCanceledException e)
+      {
+        throw new ArchiveOperationException(ZipExitCode.InvalidArguments, "Password input was canceled.", e);
+      }
     }
   }
 }

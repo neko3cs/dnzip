@@ -43,59 +43,65 @@ namespace DnZip
       bool encrypt = false,
       bool noDirEntries = false)
     {
-      if (string.IsNullOrEmpty(archiveFilePath)) return 1;
-      if (sourcePaths.Length == 0)
+      if (string.IsNullOrEmpty(archiveFilePath))
       {
-        Console.WriteLine("Error: Specify at least one source path.");
-        return 1;
-      }
-
-      var sources = ResolveSources(sourcePaths);
-      if (sources is null)
-      {
-        return 1;
-      }
-
-      var password = string.Empty;
-      if (encrypt)
-      {
-        if (!TryGetPassword(out password))
-        {
-          Console.WriteLine("Error: Password verification failed.");
-          return 1;
-        }
+        Console.Error.WriteLine("Error: Specify an output archive.");
+        return (int)ZipExitCode.InvalidArguments;
       }
 
       try
       {
+        var sources = ResolveSources(sourcePaths);
+        if (sources.Count == 0) return ReportNothingToDo();
+
         var outputPath = Path.HasExtension(archiveFilePath) ? archiveFilePath : archiveFilePath + ".zip";
-        _archiveService.CreateArchive(new FileInfo(outputPath), sources, recurse, password, noDirEntries);
+        FileInfo archiveFile;
+        try
+        {
+          archiveFile = new FileInfo(outputPath);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or IOException)
+        {
+          throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create output archive '{outputPath}': {e.Message}", e);
+        }
+
+        var result = _archiveService.CreateArchive(archiveFile, sources, recurse,
+          encrypt ? ReadVerifiedPassword : () => string.Empty,
+          noDirEntries,
+          path => Console.Error.WriteLine($"Warning: Cannot read source path: {path}"));
+        foreach (var name in result.AddedEntries)
+        {
+          Console.WriteLine($"  adding: {name}");
+        }
+
+        foreach (var name in result.UpdatedEntries)
+        {
+          Console.WriteLine($"  updating: {name}");
+        }
+
+        if (result.HasUnreadableInputs) return (int)ZipExitCode.UnreadableInputs;
+        if (result.AddedEntries.Count + result.UpdatedEntries.Count == 0) return ReportNothingToDo();
+        return (int)ZipExitCode.Success;
       }
-      catch (ArchiveEntryNameCollisionException e)
+      catch (ArchiveOperationException e)
       {
-        Console.WriteLine($"Error: {e.Message}");
-        return 16;
-      }
-      catch (InvalidZipArchiveException e)
-      {
-        Console.WriteLine($"Error: {e.Message}");
-        return 3;
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)e.ExitCode;
       }
       catch (Exception e)
       {
-        Console.WriteLine(e);
-        return 1;
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)ZipExitCode.WriteError;
       }
-
-      return 0;
     }
 
     public bool TryGetPassword(out string password)
     {
       password = string.Empty;
 
-      var pw1 = _passwordPrompt.ReadPassword("Enter password: ");
-      var pw2 = _passwordPrompt.ReadPassword("Verify password: ");
+      var pw1 = _passwordPrompt.ReadPassword("Enter password");
+      if (string.IsNullOrEmpty(pw1)) return false;
+      var pw2 = _passwordPrompt.ReadPassword("Verify password");
 
       if (!pw1.Equals(pw2)) return false;
 
@@ -103,7 +109,27 @@ namespace DnZip
       return true;
     }
 
-    private static List<ArchiveSource>? ResolveSources(string[] sourcePaths)
+    private string ReadVerifiedPassword()
+    {
+      try
+      {
+        if (TryGetPassword(out var password)) return password;
+      }
+      catch (Exception e) when (e is InvalidOperationException or IOException or OperationCanceledException)
+      {
+        throw new ArchiveOperationException(ZipExitCode.InvalidArguments, e.Message, e);
+      }
+
+      throw new ArchiveOperationException(ZipExitCode.InvalidArguments, "Password verification failed. Enter the same non-empty password twice.");
+    }
+
+    private static int ReportNothingToDo()
+    {
+      Console.Error.WriteLine("Error: Nothing to do. No archive entries matched.");
+      return (int)ZipExitCode.NothingToDo;
+    }
+
+    private static List<ArchiveSource> ResolveSources(string[] sourcePaths)
     {
       var sources = new List<ArchiveSource>(sourcePaths.Length);
 
@@ -111,8 +137,8 @@ namespace DnZip
       {
         if (string.IsNullOrEmpty(sourcePath))
         {
-          Console.WriteLine("Error: Source path not found.");
-          return null;
+          Console.Error.WriteLine("Warning: Source path not found: (empty path)");
+          continue;
         }
 
         if (Directory.Exists(sourcePath))
@@ -129,8 +155,7 @@ namespace DnZip
           continue;
         }
 
-        Console.WriteLine($"Error: Source path not found: {sourcePath}");
-        return null;
+        Console.Error.WriteLine($"Warning: Source path not found: {sourcePath}");
       }
 
       return sources;
