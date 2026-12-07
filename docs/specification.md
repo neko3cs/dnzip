@@ -106,7 +106,7 @@ dnzip output.zip ./docs ./assets --recurse-paths
 ### ZIP ファイル
 
 - ローカルファイルを読み取り、元の内容を ZIP に格納する。既定の Deflate 圧縮レベルは `6` とする。末尾が `.Z`、`.zip`、`.zoo`、`.arc`、`.lzh`、`.arj` のファイルは大文字・小文字を区別して Stored で格納する。それ以外は、最初の Deflate ブロック内で圧縮してもサイズが小さくならない場合に Stored を選ぶ。
-- ASCII のエントリ名には Unicode フラグを立てず、日本語など非 ASCII のエントリ名は UTF-8 で記録し Unicode フラグを立てる。更新日時は ZIP の DOS 日時と Extended Timestamp の最終更新日時で保持する。
+- ASCII のエントリ名には Unicode フラグを立てず、日本語など非 ASCII のエントリ名は UTF-8 で記録し Unicode フラグを立てる。最終更新日時は ZIP の DOS 日時に記録する。UTC の Unix 秒を符号付き32ビットで表せる場合は、ローカルヘッダーと中央ディレクトリの Extended Timestamp にも記録する。
 - 暗号化には従来方式の ZipCrypto を使う。暗号化時もエントリ名の一覧は参照できる。ファイル内容の取り出しには、ZipCrypto 対応ツールとパスワードが必要となる。
 
 ## エラー・通知仕様

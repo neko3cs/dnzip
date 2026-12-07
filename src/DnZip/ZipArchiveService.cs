@@ -379,7 +379,7 @@ namespace DnZip
       ZipEntry newEntry;
       try
       {
-        newEntry = new ZipEntry(entryPath) { DateTime = file.LastWriteTime, Size = input.Length };
+        newEntry = CreateEntry(entryPath, file.LastWriteTimeUtc, input.Length);
       }
       catch (Exception e) when (e is IOException or UnauthorizedAccessException)
       {
@@ -431,14 +431,31 @@ namespace DnZip
 
     private static void AddDirectoryMarkerEntry(ZipOutputStream zipStream, DirectoryInfo directory, string entryPath)
     {
-      var dirEntry = new ZipEntry(entryPath)
+      zipStream.PutNextEntry(CreateEntry(entryPath, directory.LastWriteTimeUtc, size: 0));
+      zipStream.CloseEntry();
+    }
+
+    private static ZipEntry CreateEntry(string entryPath, DateTime lastWriteTimeUtc, long size)
+    {
+      var entry = new ZipEntry(entryPath)
       {
-        DateTime = directory.LastWriteTime,
-        Size = 0
+        IsUnicodeText = !Ascii.IsValid(entryPath),
+        DateTime = lastWriteTimeUtc.ToLocalTime(),
+        Size = size
       };
 
-      zipStream.PutNextEntry(dirEntry);
-      zipStream.CloseEntry();
+      var seconds = new DateTimeOffset(lastWriteTimeUtc).ToUnixTimeSeconds();
+      if (seconds is >= int.MinValue and <= int.MaxValue)
+      {
+        using var extra = new ZipExtraData();
+        extra.AddEntry(new ExtendedUnixData
+        {
+          ModificationTime = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime
+        });
+        entry.ExtraData = extra.GetEntryData();
+      }
+
+      return entry;
     }
   }
 }
