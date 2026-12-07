@@ -6,7 +6,7 @@ COVERAGE_DIR := $(ARTIFACTS_DIR)/coverage
 PACKAGE_DIR := $(ARTIFACTS_DIR)/packages
 
 .DEFAULT_GOAL := help
-.PHONY: help build test pack check format-check format coverage coverage-report mutation-test
+.PHONY: help build test pack publish-win-x64 check format-check format coverage coverage-report mutation-test
 .NOTPARALLEL:
 
 help:
@@ -15,6 +15,7 @@ help:
 	@echo make test             Run all xUnit tests in Release
 	@echo make coverage         Run tests and write coverage to artifacts/coverage/
 	@echo make pack             Create the NuGet tool package in artifacts/packages/
+	@echo make publish-win-x64  Create the Windows x64 Native AOT executable in artifacts/win-x64/
 	@echo make check            Check formatting, build, test, and pack
 	@echo make format-check     Check solution formatting without writing changes
 	@echo make format           Format the solution
@@ -29,6 +30,9 @@ test:
 
 pack:
 	dotnet pack $(APP_PROJECT) --configuration Release --output "$(PACKAGE_DIR)"
+
+publish-win-x64:
+	dotnet publish $(APP_PROJECT) --configuration Release --runtime win-x64 -p:PublishAot=true --output "$(ARTIFACTS_DIR)/win-x64"
 
 check: format-check build test pack
 

@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using ICSharpCode.SharpZipLib.Checksum;
 using ICSharpCode.SharpZipLib.Zip;
 
 namespace DnZip
@@ -67,7 +69,8 @@ namespace DnZip
         throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create output archive '{archivePath}'. Check the output path and its parent directory.");
       }
 
-      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage);
+      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage)
+        .WithZipCryptoEncoding(Encoding.UTF8);
       using var existing = OpenExistingArchive(archivePath);
       var existingDirectory = existing is null ? null : ReadExistingDirectory(existing, codec);
       if (existingDirectory is not null && entries.Count == 0) return new ArchiveUpdateResult([], [], false);
@@ -83,12 +86,12 @@ namespace DnZip
           {
             if (existingDirectory is null)
             {
-              names = WriteEntries(staged, entries, codec, password, skipUnreadable);
+              names = WriteEntries(staged, entries, codec, password, skipUnreadable, directoryPath, archivePath);
             }
             else
             {
               using var additions = OpenTemporaryFile(directoryPath, archivePath, isOutput: false);
-              names = WriteEntries(additions, entries, codec, password, skipUnreadable);
+              names = WriteEntries(additions, entries, codec, password, skipUnreadable, directoryPath, archivePath);
               if (names.Count == 0) return new ArchiveUpdateResult([], [], false);
               existingDirectory.Merge(additions, staged, codec);
             }
@@ -196,12 +199,15 @@ namespace DnZip
       List<ArchiveSource> entries,
       StringCodec codec,
       string password,
-      Action<string> skipUnreadable)
+      Action<string> skipUnreadable,
+      string directoryPath,
+      string archivePath)
     {
       var names = new List<string>();
       var buffer = new byte[81920];
       var compression = new ZipEntryCompression();
-      var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false };
+      using var compressedBuffer = new MemoryStream();
+      var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false, NameTransform = null };
       var finished = false;
       try
       {
@@ -222,7 +228,8 @@ namespace DnZip
               continue;
             }
 
-            AddFileEntry(zipStream, input, file, entry.EntryPath, buffer, compression);
+            AddFileEntry(zipStream, input, file, entry.EntryPath, buffer, compression, compressedBuffer,
+              () => OpenTemporaryFile(directoryPath, archivePath, isOutput: false));
           }
           else if (entry.Source is DirectoryInfo directory)
           {
@@ -259,12 +266,15 @@ namespace DnZip
     {
       var inputPathsByName = new Dictionary<string, (string Path, bool IsExplicit)>(StringComparer.Ordinal);
       var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+      var archiveIdentity = File.Exists(archivePath) ? FileIdentity.Read(archivePath) : null;
       var entries = new List<ArchiveSource>();
       foreach (var source in sources)
       {
         foreach (var (entry, isExplicit) in EnumerateEntries(source, recursePaths, noDirEntries, skipUnreadable))
         {
-          if (entry.Source is FileInfo && string.Equals(entry.Source.FullName, archivePath, pathComparison)) continue;
+          if (entry.Source is FileInfo file
+            && (string.Equals(file.FullName, archivePath, pathComparison)
+              || (archiveIdentity is { } identity && FileIdentity.Read(file.FullName) == identity))) continue;
 
           var input = (entry.InputPath, isExplicit);
           if (inputPathsByName.TryAdd(entry.EntryPath, input))
@@ -374,7 +384,9 @@ namespace DnZip
       FileInfo file,
       string entryPath,
       byte[] buffer,
-      ZipEntryCompression compression)
+      ZipEntryCompression compression,
+      MemoryStream compressedBuffer,
+      Func<FileStream> openScratchFile)
     {
       ZipEntry newEntry;
       try
@@ -386,6 +398,7 @@ namespace DnZip
         throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read source file '{file.FullName}': {e.Message}", e);
       }
 
+      int? bufferedSize = null;
       if (ZipEntryCompression.HasStoredSuffix(entryPath))
       {
         newEntry.CompressionMethod = CompressionMethod.Stored;
@@ -404,13 +417,48 @@ namespace DnZip
         }
 
         newEntry.CompressionMethod = compression.SelectForBufferedFile(buffer, size);
-        zipStream.PutNextEntry(newEntry);
-        zipStream.Write(buffer, 0, size);
+        bufferedSize = size;
+      }
+
+      if (newEntry.CompressionMethod == CompressionMethod.Deflated && zipStream.Password is null)
+      {
+        // Keep memory bounded while still using the native compressor for large inputs.
+        const int maxBufferedFile = 16 * 1024 * 1024;
+        using var scratch = newEntry.Size > maxBufferedFile ? openScratchFile() : null;
+        var compressed = (Stream?)scratch ?? compressedBuffer;
+        compressed.SetLength(0);
+        var checksum = new Crc32();
+        using (var deflate = new DeflateStream(compressed,
+          new ZLibCompressionOptions { CompressionLevel = ZipEntryCompression.DeflateLevel }, leaveOpen: true))
+        {
+          WriteFileData(input, deflate, file, buffer, newEntry.Size, bufferedSize, checksum);
+        }
+
+        newEntry.Crc = checksum.Value;
+        newEntry.CompressedSize = compressed.Length;
+        compressed.Position = 0;
+        zipStream.PutNextPassthroughEntry(newEntry);
+        compressed.CopyTo(zipStream);
         zipStream.CloseEntry();
         return;
       }
 
       zipStream.PutNextEntry(newEntry);
+      WriteFileData(input, zipStream, file, buffer, newEntry.Size, bufferedSize);
+      zipStream.CloseEntry();
+    }
+
+    private static void WriteFileData(
+      FileStream input, Stream output, FileInfo file, byte[] buffer, long size, int? bufferedSize, Crc32? checksum = null)
+    {
+      if (bufferedSize is { } buffered)
+      {
+        checksum?.Update(new ArraySegment<byte>(buffer, 0, buffered));
+        output.Write(buffer, 0, buffered);
+        return;
+      }
+
+      long totalRead = 0;
       while (true)
       {
         int count;
@@ -424,9 +472,15 @@ namespace DnZip
         }
 
         if (count == 0) break;
-        zipStream.Write(buffer, 0, count);
+        totalRead += count;
+        checksum?.Update(new ArraySegment<byte>(buffer, 0, count));
+        output.Write(buffer, 0, count);
       }
-      zipStream.CloseEntry();
+
+      if (totalRead != size)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Source file '{file.FullName}' changed while it was being read.");
+      }
     }
 
     private static void AddDirectoryMarkerEntry(ZipOutputStream zipStream, DirectoryInfo directory, string entryPath)

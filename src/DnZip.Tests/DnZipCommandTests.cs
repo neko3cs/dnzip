@@ -12,6 +12,44 @@ namespace DnZip.Tests
     private readonly TestWorkspace _workspace = new();
 
     [Fact]
+    public void PrepareArguments_ShouldGroupOptionsBeforePathsAndRespectTerminator()
+    {
+      var args = new[] { "out", "./-", "-rD", "--encrypt", "--", "-literal", "--help", "-9", "other" };
+
+      DnZipCommand.PrepareArguments(args).ShouldBe([
+        "-r", "-D", "--encrypt", "out", "./-", "\0-literal", "\0--help", "\0-9", "other"
+      ]);
+    }
+
+    [Theory]
+    [InlineData("-9", "Argument '-9' is not recognized.")]
+    [InlineData("--", "Specify an output archive.")]
+    public void PrepareArguments_ShouldRejectUnsupportedNumericOptionsAndMissingOutput(string value, string message)
+    {
+      var error = Should.Throw<ArchiveOperationException>(() => DnZipCommand.PrepareArguments([value]));
+
+      error.ExitCode.ShouldBe(ZipExitCode.InvalidArguments);
+      error.Message.ShouldBe(message);
+    }
+
+    [Fact]
+    public void Compress_ShouldPassTheOriginalSourceSpellingForDiagnostics()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
+      File.WriteAllText(inputPath, "source");
+      var originalSpelling = Path.Combine(_workspace.RootPath, ".", "input.txt");
+      var archiveService = new FakeArchiveService();
+      var command = CreateCommand(archiveService: archiveService);
+
+      var result = command.Compress(Path.Combine(_workspace.RootPath, "output.zip"), [originalSpelling]);
+
+      result.ShouldBe((int)ZipExitCode.Success);
+      var source = archiveService.Sources!.Single();
+      source.Source.FullName.ShouldBe(inputPath);
+      source.InputPath.ShouldBe(originalSpelling);
+    }
+
+    [Fact]
     public void Compress_ShouldReturnError_WhenArchivePathIsEmpty()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");

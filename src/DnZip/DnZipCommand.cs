@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using ConsoleAppFramework;
 using ICSharpCode.SharpZipLib.Zip;
 
@@ -27,14 +26,57 @@ namespace DnZip
       bool noDirEntries = false,
       [Argument] params string[] sourcePaths)
     {
-      return Compress(archiveFilePath, sourcePaths, recursePaths, encrypt, noDirEntries);
+      return Compress(DecodeOperand(archiveFilePath), Array.ConvertAll(sourcePaths, DecodeOperand),
+        recursePaths, encrypt, noDirEntries);
     }
 
-    internal static string[] OrderOptionsBeforePaths(string[] args)
+    internal static string[] PrepareArguments(string[] args)
     {
       // ConsoleAppFramework binds the remaining arguments to the positional params array.
-      return args.OrderBy(arg => arg.Length > 1 && arg[0] == '-' && !char.IsDigit(arg[1]) ? 0 : 1).ToArray();
+      var options = new List<string>();
+      var operands = new List<string>();
+      var literalOperands = false;
+      foreach (var arg in args)
+      {
+        if (literalOperands)
+        {
+          // An OS argument cannot contain NUL, so this prefix can be removed unambiguously.
+          operands.Add(arg.StartsWith('-') ? "\0" + arg : arg);
+        }
+        else if (arg == "--")
+        {
+          literalOperands = true;
+        }
+        else if (arg.Length < 2 || arg[0] != '-')
+        {
+          operands.Add(arg);
+        }
+        else if (char.IsDigit(arg[1]))
+        {
+          throw new ArchiveOperationException(ZipExitCode.InvalidArguments, $"Argument '{arg}' is not recognized.");
+        }
+        else if (arg.Length > 2 && arg.AsSpan(1).IndexOfAnyExcept("rDe") < 0)
+        {
+          foreach (var option in arg.AsSpan(1))
+          {
+            options.Add("-" + option);
+          }
+        }
+        else
+        {
+          options.Add(arg);
+        }
+      }
+
+      if (options.Count == 0 && operands.Count == 0 && args.Length > 0)
+      {
+        throw new ArchiveOperationException(ZipExitCode.InvalidArguments, "Specify an output archive.");
+      }
+
+      return [.. options, .. operands];
     }
+
+    private static string DecodeOperand(string value) => value.StartsWith('\0') ? value[1..] : value;
 
     public int Compress(
       string archiveFilePath,
