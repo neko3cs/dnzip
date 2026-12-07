@@ -1,22 +1,23 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
-using ICSharpCode.SharpZipLib.Core;
 using ICSharpCode.SharpZipLib.Zip;
 
 namespace DnZip
 {
   public sealed class ZipArchiveService : IArchiveService
   {
-    public void CreateArchive(
+    public ArchiveUpdateResult CreateArchive(
       FileInfo archiveFile,
       IReadOnlyList<ArchiveSource> sources,
       bool recursePaths,
-      string password,
-      bool noDirEntries
+      Func<string> getPassword,
+      bool noDirEntries,
+      Action<string>? reportUnreadable = null
     )
     {
       var archivePath = archiveFile.FullName;
@@ -34,8 +35,18 @@ namespace DnZip
 
       try
       {
-        var entries = ResolveEntries(sources, recursePaths, noDirEntries, archivePath);
-        WriteArchive(archiveFile, entries, password);
+        var skippedInput = false;
+        void SkipUnreadable(string path)
+        {
+          skippedInput = true;
+          reportUnreadable?.Invoke(path);
+        }
+
+        var entries = ResolveEntries(sources, recursePaths, noDirEntries, archivePath, SkipUnreadable);
+        if (entries.Count == 0 && !skippedInput) return new ArchiveUpdateResult([], [], false);
+
+        var result = WriteArchive(archiveFile, entries, getPassword(), SkipUnreadable);
+        return result with { HasUnreadableInputs = skippedInput };
       }
       finally
       {
@@ -43,37 +54,106 @@ namespace DnZip
       }
     }
 
-    private static void WriteArchive(FileInfo archiveFile, List<ArchiveSource> entries, string password)
+    private static ArchiveUpdateResult WriteArchive(
+      FileInfo archiveFile,
+      List<ArchiveSource> entries,
+      string password,
+      Action<string> skipUnreadable)
     {
       var archivePath = archiveFile.FullName;
-      var hasExisting = File.Exists(archivePath);
-      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage);
-      using var existing = hasExisting ? File.OpenRead(archivePath) : null;
-      var existingDirectory = existing is null ? null : ReadExistingDirectory(existing, codec);
-      if (existingDirectory is not null && entries.Count == 0) return;
+      var directoryPath = archiveFile.DirectoryName!;
+      if (!Directory.Exists(directoryPath) || Directory.Exists(archivePath))
+      {
+        throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create output archive '{archivePath}'. Check the output path and its parent directory.");
+      }
 
-      var temporaryPath = Path.Combine(archiveFile.DirectoryName!, $".dnzip-{Guid.NewGuid():N}.tmp");
-      var staged = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage);
+      using var existing = OpenExistingArchive(archivePath);
+      var existingDirectory = existing is null ? null : ReadExistingDirectory(existing, codec);
+      if (existingDirectory is not null && entries.Count == 0) return new ArchiveUpdateResult([], [], false);
+
+      var staged = OpenTemporaryFile(directoryPath, archivePath, isOutput: true);
+      var temporaryPath = staged.Name;
       try
       {
-        using (staged)
+        List<string> names;
+        try
         {
-          if (existingDirectory is null)
+          using (staged)
           {
-            WriteEntries(staged, entries, codec, password);
-          }
-          else
-          {
-            var additionsPath = Path.Combine(archiveFile.DirectoryName!, $".dnzip-{Guid.NewGuid():N}.tmp");
-            using var additions = new FileStream(additionsPath, FileMode.CreateNew, FileAccess.ReadWrite,
-              FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
-            WriteEntries(additions, entries, codec, password);
-            existingDirectory.Merge(additions, staged, codec);
-          }
+            if (existingDirectory is null)
+            {
+              names = WriteEntries(staged, entries, codec, password, skipUnreadable);
+            }
+            else
+            {
+              using var additions = OpenTemporaryFile(directoryPath, archivePath, isOutput: false);
+              names = WriteEntries(additions, entries, codec, password, skipUnreadable);
+              if (names.Count == 0) return new ArchiveUpdateResult([], [], false);
+              existingDirectory.Merge(additions, staged, codec);
+            }
 
-          staged.Flush(flushToDisk: true);
+            staged.Flush(flushToDisk: true);
+          }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ZipException)
+        {
+          throw new ArchiveOperationException(ZipExitCode.WriteError, $"Cannot write ZIP archive '{archivePath}': {e.Message}", e);
         }
 
+        PublishArchive(existing, temporaryPath, archivePath);
+        return existingDirectory is null
+          ? new ArchiveUpdateResult(names, [], false)
+          : existingDirectory.DescribeChanges(names);
+      }
+      finally
+      {
+        try
+        {
+          File.Delete(temporaryPath);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+          throw new ArchiveOperationException(ZipExitCode.TemporaryFileError, $"Cannot remove temporary ZIP file '{temporaryPath}': {e.Message}", e);
+        }
+      }
+    }
+
+    private static FileStream? OpenExistingArchive(string archivePath)
+    {
+      try
+      {
+        return File.Exists(archivePath) ? File.OpenRead(archivePath) : null;
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read existing ZIP archive '{archivePath}': {e.Message}", e);
+      }
+    }
+
+    private static FileStream OpenTemporaryFile(string directoryPath, string archivePath, bool isOutput)
+    {
+      var path = Path.Combine(directoryPath, $".dnzip-{Guid.NewGuid():N}.tmp");
+      try
+      {
+        return new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+          bufferSize: 4096, isOutput ? FileOptions.None : FileOptions.DeleteOnClose);
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        if (isOutput && e is (UnauthorizedAccessException or DirectoryNotFoundException or PathTooLongException))
+        {
+          throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create output archive '{archivePath}': {e.Message}", e);
+        }
+
+        throw new ArchiveOperationException(ZipExitCode.TemporaryFileError, $"Cannot create a temporary ZIP file for '{archivePath}': {e.Message}", e);
+      }
+    }
+
+    private static void PublishArchive(FileStream? existing, string temporaryPath, string archivePath)
+    {
+      try
+      {
         if (existing is not null)
         {
           if (!OperatingSystem.IsWindows())
@@ -89,9 +169,9 @@ namespace DnZip
           File.Move(temporaryPath, archivePath);
         }
       }
-      finally
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
       {
-        File.Delete(temporaryPath);
+        throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create or replace output archive '{archivePath}': {e.Message}", e);
       }
     }
 
@@ -103,41 +183,77 @@ namespace DnZip
       }
       catch (Exception e) when (e is ZipException or EndOfStreamException or OverflowException or ArgumentOutOfRangeException)
       {
-        throw new InvalidZipArchiveException(source.Name, e);
+        throw new ArchiveOperationException(ZipExitCode.InvalidArchive, $"Existing output '{source.Name}' is not a valid ZIP archive.", e);
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read existing ZIP archive '{source.Name}': {e.Message}", e);
       }
     }
 
-    private static void WriteEntries(Stream output, List<ArchiveSource> entries, StringCodec codec, string password)
+    private static List<string> WriteEntries(
+      Stream output,
+      List<ArchiveSource> entries,
+      StringCodec codec,
+      string password,
+      Action<string> skipUnreadable)
     {
-      using var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false };
-
-      if (!string.IsNullOrEmpty(password))
+      var names = new List<string>();
+      var buffer = new byte[81920];
+      var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false };
+      var finished = false;
+      try
       {
-        zipStream.Password = password;
+        if (!string.IsNullOrEmpty(password))
+        {
+          zipStream.Password = password;
+        }
+
+        zipStream.SetLevel(9);
+        foreach (var entry in entries)
+        {
+          if (entry.Source is FileInfo file)
+          {
+            using var input = OpenInputFile(file);
+            if (input is null)
+            {
+              skipUnreadable(entry.InputPath);
+              continue;
+            }
+
+            AddFileEntry(zipStream, input, file, entry.EntryPath, buffer);
+          }
+          else if (entry.Source is DirectoryInfo directory)
+          {
+            AddDirectoryMarkerEntry(zipStream, directory, entry.EntryPath);
+          }
+
+          names.Add(entry.EntryPath);
+        }
+
+        zipStream.Finish();
+        finished = true;
+        return names;
       }
-
-      zipStream.SetLevel(9);
-
-      foreach (var entry in entries)
+      finally
       {
-        if (entry.Source is FileInfo file)
+        try
         {
-          AddFileEntry(zipStream, file, entry.EntryPath);
+          zipStream.Dispose();
         }
-        else if (entry.Source is DirectoryInfo directory)
+        catch (Exception e) when (!finished && e is (IOException or ZipException))
         {
-          AddDirectoryMarkerEntry(zipStream, directory, entry.EntryPath);
+          // Discarding an unfinished ZIP must preserve the original error.
         }
       }
-
-      zipStream.Finish();
     }
 
     private static List<ArchiveSource> ResolveEntries(
       IReadOnlyList<ArchiveSource> sources,
       bool recursePaths,
       bool noDirEntries,
-      string archivePath
+      string archivePath,
+      Action<string> skipUnreadable
     )
     {
       var inputPathsByName = new Dictionary<string, (string Path, bool IsExplicit)>(StringComparer.Ordinal);
@@ -145,7 +261,7 @@ namespace DnZip
       var entries = new List<ArchiveSource>();
       foreach (var source in sources)
       {
-        foreach (var (entry, isExplicit) in EnumerateEntries(source, recursePaths, noDirEntries))
+        foreach (var (entry, isExplicit) in EnumerateEntries(source, recursePaths, noDirEntries, skipUnreadable))
         {
           if (entry.Source is FileInfo && string.Equals(entry.Source.FullName, archivePath, pathComparison)) continue;
 
@@ -159,7 +275,8 @@ namespace DnZip
           var first = inputPathsByName[entry.EntryPath];
           if (!AreSameInputPath(first.Path, entry.InputPath, first.IsExplicit && isExplicit))
           {
-            throw new ArchiveEntryNameCollisionException(entry.EntryPath, first.Path, entry.InputPath);
+            throw new ArchiveOperationException(ZipExitCode.InvalidArguments,
+              $"Source paths '{first.Path}' and '{entry.InputPath}' map to the same ZIP entry '{entry.EntryPath}'.");
           }
 
           // Keep the explicit spelling to detect conflicts with later arguments.
@@ -188,6 +305,7 @@ namespace DnZip
       ArchiveSource source,
       bool recursePaths,
       bool noDirEntries,
+      Action<string> skipUnreadable,
       bool isExplicit = true
     )
     {
@@ -207,38 +325,76 @@ namespace DnZip
 
       if (!recursePaths) yield break;
 
+      FileSystemInfo[] children;
+      try
+      {
+        children = directory.GetFileSystemInfos();
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        skipUnreadable(source.InputPath);
+        yield break;
+      }
+
       var inputPrefix = source.InputPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + "/";
-      foreach (var file in directory.EnumerateFiles())
+      foreach (var file in children.OfType<FileInfo>())
       {
         yield return (new ArchiveSource(file, ZipEntry.CleanName(entryPrefix + file.Name), inputPrefix + file.Name), false);
       }
 
-      foreach (var subDirectory in directory.EnumerateDirectories())
+      foreach (var subDirectory in children.OfType<DirectoryInfo>())
       {
         var child = new ArchiveSource(
           subDirectory,
           ZipEntry.CleanName(entryPrefix + subDirectory.Name),
           inputPrefix + subDirectory.Name);
-        foreach (var entry in EnumerateEntries(child, recursePaths, noDirEntries, isExplicit: false))
+        foreach (var entry in EnumerateEntries(child, recursePaths, noDirEntries, skipUnreadable, isExplicit: false))
         {
           yield return entry;
         }
       }
     }
 
-    private static void AddFileEntry(ZipOutputStream zipStream, FileInfo file, string entryPath)
+    private static FileStream? OpenInputFile(FileInfo file)
     {
-      using var fsIn = File.OpenRead(file.FullName);
-      var newEntry = new ZipEntry(entryPath)
+      try
       {
-        DateTime = file.LastWriteTime,
-        Size = fsIn.Length
-      };
+        return File.OpenRead(file.FullName);
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        return null;
+      }
+    }
+
+    private static void AddFileEntry(ZipOutputStream zipStream, FileStream input, FileInfo file, string entryPath, byte[] buffer)
+    {
+      ZipEntry newEntry;
+      try
+      {
+        newEntry = new ZipEntry(entryPath) { DateTime = file.LastWriteTime, Size = input.Length };
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read source file '{file.FullName}': {e.Message}", e);
+      }
 
       zipStream.PutNextEntry(newEntry);
+      while (true)
+      {
+        int count;
+        try
+        {
+          count = input.Read(buffer, 0, buffer.Length);
+        }
+        catch (IOException e)
+        {
+          throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read source file '{file.FullName}': {e.Message}", e);
+        }
 
-      var buffer = new byte[4096];
-      StreamUtils.Copy(fsIn, zipStream, buffer);
+        if (count == 0) break;
+        zipStream.Write(buffer, 0, count);
+      }
       zipStream.CloseEntry();
     }
 

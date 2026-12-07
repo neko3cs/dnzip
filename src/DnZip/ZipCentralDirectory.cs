@@ -79,7 +79,15 @@ namespace DnZip
 
     internal void Merge(Stream additions, Stream output, StringCodec codec)
     {
-      var newDirectory = new ZipCentralDirectory(additions, codec);
+      ZipCentralDirectory newDirectory;
+      try
+      {
+        newDirectory = new ZipCentralDirectory(additions, codec);
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read the staged ZIP entries: {e.Message}", e);
+      }
       var newNames = new HashSet<string>(newDirectory._entries.Select(entry => entry.Name), StringComparer.Ordinal);
       var directory = new List<(ZipCentralDirectoryEntry Entry, long Offset)>();
       var buffer = new byte[81920];
@@ -95,6 +103,19 @@ namespace DnZip
       }
 
       WriteEndRecord(output, directory.Count, directoryOffset, _comment);
+    }
+
+    internal ArchiveUpdateResult DescribeChanges(List<string> names)
+    {
+      var oldNames = new HashSet<string>(_entries.Select(entry => entry.Name), StringComparer.Ordinal);
+      var added = new List<string>();
+      var updated = new List<string>();
+      foreach (var name in names)
+      {
+        (oldNames.Contains(name) ? updated : added).Add(name);
+      }
+
+      return new ArchiveUpdateResult(added, updated, false);
     }
 
     private void CopyLocalRecords(

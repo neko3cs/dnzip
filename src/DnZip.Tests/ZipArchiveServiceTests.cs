@@ -27,7 +27,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(new FileInfo(testFile), "test.txt")],
         recursePaths: false,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
       File.Exists(archivePath).ShouldBeTrue();
@@ -52,7 +52,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
         recursePaths: false,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
       var entry = ZipArchiveReader.GetEntries(archivePath).Single();
@@ -70,10 +70,10 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(new DirectoryInfo(_workspace.RootPath), ".")],
         recursePaths: false,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
-      ZipArchiveReader.GetEntries(archivePath).ShouldBeEmpty();
+      File.Exists(archivePath).ShouldBeFalse();
     }
 
     [Fact]
@@ -92,7 +92,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
         recursePaths: true,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
       var entries = ZipArchiveReader.GetEntries(archivePath).OrderBy(entry => entry.Name).ToArray();
@@ -124,7 +124,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
         recursePaths: true,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: true);
 
       var entries = ZipArchiveReader.GetEntries(archivePath).OrderBy(entry => entry.Name).ToArray();
@@ -144,10 +144,10 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
         recursePaths: true,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: true);
 
-      ZipArchiveReader.GetEntries(archivePath).ShouldBeEmpty();
+      File.Exists(archivePath).ShouldBeFalse();
     }
 
     [Fact]
@@ -163,7 +163,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name), new ArchiveSource(new FileInfo(singleFilePath), Path.GetFileName(singleFilePath))],
         recursePaths: true,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
       var entries = ZipArchiveReader.GetEntries(archivePath).OrderBy(entry => entry.Name).ToArray();
@@ -183,7 +183,7 @@ namespace DnZip.Tests
         new FileInfo(archivePath),
         [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
         recursePaths: true,
-        password: "p@ssw0rd",
+        getPassword: () => "p@ssw0rd",
         noDirEntries: false);
 
       var entry = ZipArchiveReader.GetEntries(archivePath, "p@ssw0rd").Single(entry => !entry.IsDirectory);
@@ -213,7 +213,7 @@ namespace DnZip.Tests
         new FileInfo(output),
         [new ArchiveSource(new FileInfo(same), "same.txt"), new ArchiveSource(new FileInfo(added), "new.txt")],
         recursePaths: false,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: true);
 
       var entries = ZipArchiveReader.GetEntries(output);
@@ -257,7 +257,7 @@ namespace DnZip.Tests
         new FileInfo(output),
         [new ArchiveSource(new FileInfo(added), "new.txt")],
         recursePaths: false,
-        password: "new-password",
+        getPassword: () => "new-password",
         noDirEntries: false);
 
       using var archive = new ZipFile(output);
@@ -296,7 +296,7 @@ namespace DnZip.Tests
         new FileInfo(output),
         [new ArchiveSource(new FileInfo(replacement), "replace.txt")],
         recursePaths: false,
-        password: string.Empty,
+        getPassword: () => string.Empty,
         noDirEntries: false);
 
       var entries = ZipArchiveReader.GetEntries(output);
@@ -311,13 +311,15 @@ namespace DnZip.Tests
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "missing", "output.zip");
 
-      Should.Throw<DirectoryNotFoundException>(() =>
+      var error = Should.Throw<Exception>(() =>
         _archiveService.CreateArchive(
           new FileInfo(archivePath),
           [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
           recursePaths: false,
-          password: string.Empty,
+          getPassword: () => string.Empty,
           noDirEntries: false));
+      error.Message.ShouldContain("Cannot create output archive");
+      File.Exists(archivePath).ShouldBeFalse();
     }
 
     public void Dispose()

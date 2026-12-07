@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using DnZip;
 
 namespace DnZip.Tests
@@ -15,24 +16,27 @@ namespace DnZip.Tests
     public int CallCount { get; private set; }
     public Exception? ExceptionToThrow { get; set; }
 
-    public void CreateArchive(
+    public ArchiveUpdateResult CreateArchive(
       FileInfo archiveFile,
       IReadOnlyList<ArchiveSource> sources,
       bool recursePaths,
-      string password,
-      bool noDirEntries)
+      Func<string> getPassword,
+      bool noDirEntries,
+      Action<string>? reportUnreadable = null)
     {
       CallCount++;
       ArchiveFile = archiveFile;
       Sources = sources;
       RecursePaths = recursePaths;
-      Password = password;
+      Password = getPassword();
       NoDirEntries = noDirEntries;
 
       if (ExceptionToThrow is not null)
       {
         throw ExceptionToThrow;
       }
+
+      return new ArchiveUpdateResult(sources.Select(source => source.EntryPath).ToArray(), [], false);
     }
   }
 }

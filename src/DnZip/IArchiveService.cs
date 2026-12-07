@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -5,12 +6,13 @@ namespace DnZip
 {
   public interface IArchiveService
   {
-    void CreateArchive(
+    ArchiveUpdateResult CreateArchive(
       FileInfo archiveFile,
       IReadOnlyList<ArchiveSource> sources,
       bool recursePaths,
-      string password,
-      bool noDirEntries
+      Func<string> getPassword,
+      bool noDirEntries,
+      Action<string>? reportUnreadable = null
     );
   }
 }
