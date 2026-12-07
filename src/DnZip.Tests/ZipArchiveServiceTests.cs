@@ -193,6 +193,105 @@ namespace DnZip.Tests
     }
 
     [Fact]
+    public void CreateArchive_ShouldApplyInfoZipStoredSuffixesCaseSensitively()
+    {
+      var extensions = new[] { ".Z", ".zip", ".zoo", ".arc", ".lzh", ".arj", ".ZIP", ".z", ".gz" };
+      var content = new string('a', 8192);
+      var sources = new ArchiveSource[extensions.Length];
+      for (var index = 0; index < extensions.Length; index++)
+      {
+        var name = $"source-{index}{extensions[index]}";
+        var file = new FileInfo(Path.Combine(_workspace.RootPath, name));
+        File.WriteAllText(file.FullName, content);
+        sources[index] = new ArchiveSource(file, name);
+      }
+
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "suffixes.zip"));
+      _archiveService.CreateArchive(output, sources, recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+
+      using var archive = new ZipFile(output.FullName);
+      for (var index = 0; index < sources.Length; index++)
+      {
+        var entry = archive.GetEntry(sources[index].EntryPath);
+        entry.CompressionMethod.ShouldBe(index < 6 ? CompressionMethod.Stored : CompressionMethod.Deflated, entry.Name);
+        using var reader = new StreamReader(archive.GetInputStream(entry));
+        reader.ReadToEnd().ShouldBe(content);
+      }
+    }
+
+    [Theory]
+    [InlineData("78", CompressionMethod.Stored)]
+    [InlineData("0000000000", CompressionMethod.Stored)]
+    [InlineData("0908020909020c08070d05020006030a0d0606090d070c0f000d0b03020b050100090a", CompressionMethod.Deflated)]
+    public void CreateArchive_ShouldMatchInfoZipNearTheSizeCrossover(string hex, CompressionMethod expectedMethod)
+    {
+      var bytes = Convert.FromHexString(hex);
+      var file = new FileInfo(Path.Combine(_workspace.RootPath, "source.bin"));
+      File.WriteAllBytes(file.FullName, bytes);
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "crossover.zip"));
+
+      _archiveService.CreateArchive(output, [new ArchiveSource(file, file.Name)], recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+
+      using var archive = new ZipFile(output.FullName);
+      var entry = archive[0];
+      entry.CompressionMethod.ShouldBe(expectedMethod);
+      using var input = archive.GetInputStream(entry);
+      using var copy = new MemoryStream();
+      input.CopyTo(copy);
+      copy.ToArray().ShouldBe(bytes);
+    }
+
+    [Theory]
+    [InlineData(32769, CompressionMethod.Stored)]
+    [InlineData(33000, CompressionMethod.Deflated)]
+    [InlineData(1000000, CompressionMethod.Deflated)]
+    public void CreateArchive_ShouldMatchInfoZipWhenIncompressibleDataFillsTheBlock(
+      int size, CompressionMethod expectedMethod)
+    {
+      var bytes = new byte[size];
+      new Random(42).NextBytes(bytes);
+      var file = new FileInfo(Path.Combine(_workspace.RootPath, "random.bin"));
+      File.WriteAllBytes(file.FullName, bytes);
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "random.zip"));
+
+      _archiveService.CreateArchive(output, [new ArchiveSource(file, file.Name)], recursePaths: false,
+        getPassword: () => string.Empty, noDirEntries: false);
+
+      using var archive = new ZipFile(output.FullName);
+      var entry = archive[0];
+      entry.CompressionMethod.ShouldBe(expectedMethod);
+      using var input = archive.GetInputStream(entry);
+      using var copy = new MemoryStream();
+      input.CopyTo(copy);
+      copy.ToArray().ShouldBe(bytes);
+    }
+
+    [Theory]
+    [InlineData("tiny.txt", 1, CompressionMethod.Stored)]
+    [InlineData("original.zip", 100000, CompressionMethod.Stored)]
+    [InlineData("long.txt", 100000, CompressionMethod.Deflated)]
+    public void CreateArchive_ShouldReadBackEncryptedEntriesWithEitherCompressionMethod(
+      string name, int size, CompressionMethod expectedMethod)
+    {
+      var content = new string('a', size);
+      var file = new FileInfo(Path.Combine(_workspace.RootPath, name));
+      File.WriteAllText(file.FullName, content);
+      var output = new FileInfo(Path.Combine(_workspace.RootPath, "encrypted-method.zip"));
+
+      _archiveService.CreateArchive(output, [new ArchiveSource(file, file.Name)], recursePaths: false,
+        getPassword: () => "test-password", noDirEntries: false);
+
+      using var archive = new ZipFile(output.FullName) { Password = "test-password" };
+      var entry = archive[0];
+      entry.IsCrypted.ShouldBeTrue();
+      entry.CompressionMethod.ShouldBe(expectedMethod);
+      using var reader = new StreamReader(archive.GetInputStream(entry));
+      reader.ReadToEnd().ShouldBe(content);
+    }
+
+    [Fact]
     public void CreateArchive_ShouldKeepUnspecifiedEntriesAndReplaceMatchingEntry()
     {
       var output = Path.Combine(_workspace.RootPath, "output.zip");
