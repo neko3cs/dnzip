@@ -34,12 +34,19 @@ namespace DnZip
 
     internal void CopyLocalRecord(Stream source, Stream output, long end, byte[] buffer)
     {
-      source.Position = LocalOffset;
+      try
+      {
+        source.Position = LocalOffset;
+      }
+      catch (IOException e)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot seek to ZIP entry '{Name}': {e.Message}", e);
+      }
       var remaining = end - LocalOffset;
       if (output.Position >= uint.MaxValue && ReadRecordedOffset() != uint.MaxValue)
       {
         Span<byte> header = stackalloc byte[LocalHeaderSize];
-        source.ReadExactly(header);
+        ReadLocalData(source, header);
         SetZip64Version(header[4..]);
         output.Write(header);
         remaining -= header.Length;
@@ -48,9 +55,21 @@ namespace DnZip
       while (remaining > 0)
       {
         var block = buffer.AsSpan(0, (int)Math.Min(remaining, buffer.Length));
-        source.ReadExactly(block);
+        ReadLocalData(source, block);
         output.Write(block);
         remaining -= block.Length;
+      }
+    }
+
+    private void ReadLocalData(Stream source, Span<byte> buffer)
+    {
+      try
+      {
+        source.ReadExactly(buffer);
+      }
+      catch (IOException e)
+      {
+        throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read ZIP entry '{Name}': {e.Message}", e);
       }
     }
 
