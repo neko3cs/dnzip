@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using ICSharpCode.SharpZipLib.Core;
 using ICSharpCode.SharpZipLib.Zip;
 
@@ -17,11 +19,97 @@ namespace DnZip
       bool noDirEntries
     )
     {
-      var entries = ResolveEntries(sources, recursePaths, noDirEntries);
-      using var fsOut = File.Create(archiveFile.FullName);
-      var encoding = Encoding.GetEncoding("Shift_JIS");
+      var archivePath = archiveFile.FullName;
+      var lockPath = OperatingSystem.IsWindows() ? archivePath.ToUpperInvariant() : archivePath;
+      var lockName = "DnZip-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(lockPath)));
+      using var archiveLock = new Mutex(initiallyOwned: false, lockName);
+      try
+      {
+        archiveLock.WaitOne();
+      }
+      catch (AbandonedMutexException)
+      {
+        // Inspect the destination after taking ownership from an interrupted writer.
+      }
 
-      using var zipStream = new ZipOutputStream(fsOut, encoding.CodePage);
+      try
+      {
+        var entries = ResolveEntries(sources, recursePaths, noDirEntries, archivePath);
+        WriteArchive(archiveFile, entries, password);
+      }
+      finally
+      {
+        archiveLock.ReleaseMutex();
+      }
+    }
+
+    private static void WriteArchive(FileInfo archiveFile, List<ArchiveSource> entries, string password)
+    {
+      var archivePath = archiveFile.FullName;
+      var hasExisting = File.Exists(archivePath);
+      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage);
+      using var existing = hasExisting ? File.OpenRead(archivePath) : null;
+      var existingDirectory = existing is null ? null : ReadExistingDirectory(existing, codec);
+      if (existingDirectory is not null && entries.Count == 0) return;
+
+      var temporaryPath = Path.Combine(archiveFile.DirectoryName!, $".dnzip-{Guid.NewGuid():N}.tmp");
+      var staged = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+      try
+      {
+        using (staged)
+        {
+          if (existingDirectory is null)
+          {
+            WriteEntries(staged, entries, codec, password);
+          }
+          else
+          {
+            var additionsPath = Path.Combine(archiveFile.DirectoryName!, $".dnzip-{Guid.NewGuid():N}.tmp");
+            using var additions = new FileStream(additionsPath, FileMode.CreateNew, FileAccess.ReadWrite,
+              FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
+            WriteEntries(additions, entries, codec, password);
+            existingDirectory.Merge(additions, staged, codec);
+          }
+
+          staged.Flush(flushToDisk: true);
+        }
+
+        if (existing is not null)
+        {
+          if (!OperatingSystem.IsWindows())
+          {
+            File.SetUnixFileMode(temporaryPath, File.GetUnixFileMode(archivePath));
+          }
+
+          existing.Dispose(); // Close the read handle before replacing the ZIP on Windows.
+          File.Replace(temporaryPath, archivePath, destinationBackupFileName: null);
+        }
+        else
+        {
+          File.Move(temporaryPath, archivePath);
+        }
+      }
+      finally
+      {
+        File.Delete(temporaryPath);
+      }
+    }
+
+    private static ZipCentralDirectory ReadExistingDirectory(FileStream source, StringCodec codec)
+    {
+      try
+      {
+        return new ZipCentralDirectory(source, codec);
+      }
+      catch (Exception e) when (e is ZipException or EndOfStreamException or OverflowException or ArgumentOutOfRangeException)
+      {
+        throw new InvalidZipArchiveException(source.Name, e);
+      }
+    }
+
+    private static void WriteEntries(Stream output, List<ArchiveSource> entries, StringCodec codec, string password)
+    {
+      using var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false };
 
       if (!string.IsNullOrEmpty(password))
       {
@@ -43,21 +131,24 @@ namespace DnZip
       }
 
       zipStream.Finish();
-      zipStream.Close();
     }
 
     private static List<ArchiveSource> ResolveEntries(
       IReadOnlyList<ArchiveSource> sources,
       bool recursePaths,
-      bool noDirEntries
+      bool noDirEntries,
+      string archivePath
     )
     {
       var inputPathsByName = new Dictionary<string, (string Path, bool IsExplicit)>(StringComparer.Ordinal);
+      var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
       var entries = new List<ArchiveSource>();
       foreach (var source in sources)
       {
         foreach (var (entry, isExplicit) in EnumerateEntries(source, recursePaths, noDirEntries))
         {
+          if (entry.Source is FileInfo && string.Equals(entry.Source.FullName, archivePath, pathComparison)) continue;
+
           var input = (entry.InputPath, isExplicit);
           if (inputPathsByName.TryAdd(entry.EntryPath, input))
           {
@@ -137,16 +228,16 @@ namespace DnZip
 
     private static void AddFileEntry(ZipOutputStream zipStream, FileInfo file, string entryPath)
     {
+      using var fsIn = File.OpenRead(file.FullName);
       var newEntry = new ZipEntry(entryPath)
       {
         DateTime = file.LastWriteTime,
-        Size = file.Length
+        Size = fsIn.Length
       };
 
       zipStream.PutNextEntry(newEntry);
 
       var buffer = new byte[4096];
-      using var fsIn = File.OpenRead(file.FullName);
       StreamUtils.Copy(fsIn, zipStream, buffer);
       zipStream.CloseEntry();
     }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using Shouldly;
 
 namespace DnZip.Tests
@@ -149,6 +150,102 @@ namespace DnZip.Tests
       {
         File.ReadAllBytes(archivePath).ShouldBe(original);
       }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a ZIP archive")]
+    public async Task Cli_ShouldPreserveExistingOutputWhenZipFormatIsInvalid(string contents)
+    {
+      var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
+      File.WriteAllText(archivePath, contents);
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "new entry");
+      var original = File.ReadAllBytes(archivePath);
+
+      var result = await RunCli("out", "a.txt");
+
+      result.ExitCode.ShouldBe(3, result.Output);
+      result.Output.ShouldContain("is not a valid ZIP archive");
+      File.ReadAllBytes(archivePath).ShouldBe(original);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldPreserveZipWithAnInvalidLocalHeader()
+    {
+      var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "old.txt"), "old entry");
+      var create = await RunCli("out", "old.txt");
+      create.ExitCode.ShouldBe(0, create.Output);
+      var damaged = File.ReadAllBytes(archivePath);
+      damaged[0] = 0;
+      File.WriteAllBytes(archivePath, damaged);
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "new.txt"), "new entry");
+
+      var update = await RunCli("out", "new.txt");
+
+      update.ExitCode.ShouldBe(3, update.Output);
+      File.ReadAllBytes(archivePath).ShouldBe(damaged);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldPreserveOriginalZipWhenWritingAnInputFails()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "old entry");
+      var create = await RunCli("out", "first.txt");
+      create.ExitCode.ShouldBe(0, create.Output);
+      var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
+      var originalHash = SHA256.HashData(File.ReadAllBytes(archivePath));
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "new entry");
+      var lockedPath = Path.Combine(_workspace.RootPath, "locked.txt");
+      File.WriteAllText(lockedPath, "blocked entry");
+
+      using var lockedInput = File.Open(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+      var update = await RunCli("out", "first.txt", "locked.txt");
+
+      update.ExitCode.ShouldBe(1, update.Output);
+      update.Output.ShouldContain("locked.txt");
+      SHA256.HashData(File.ReadAllBytes(archivePath)).ShouldBe(originalHash);
+      Directory.GetFiles(_workspace.RootPath, ".dnzip-*.tmp").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Cli_ShouldKeepEntriesFromConcurrentUpdates()
+    {
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "original.txt"), "original");
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "first update");
+      File.WriteAllText(Path.Combine(_workspace.RootPath, "second.txt"), "second update");
+      var create = await RunCli("out", "original.txt");
+      create.ExitCode.ShouldBe(0, create.Output);
+
+      var updates = await Task.WhenAll(RunCli("out", "first.txt"), RunCli("out", "second.txt"));
+
+      foreach (var update in updates)
+      {
+        update.ExitCode.ShouldBe(0, update.Output);
+      }
+
+      using var archive = ZipFile.OpenRead(Path.Combine(_workspace.RootPath, "out.zip"));
+      archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal).ShouldBe([
+        "first.txt", "original.txt", "second.txt"
+      ]);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldExcludeOutputArchiveFromExplicitAndRecursiveInputs()
+    {
+      var data = _workspace.CreateSourceDirectory("data");
+      File.WriteAllText(Path.Combine(data.FullName, "old.txt"), "old entry");
+      var create = await RunCli("data/out", "data/old.txt");
+      create.ExitCode.ShouldBe(0, create.Output);
+      File.WriteAllText(Path.Combine(data.FullName, "new.txt"), "new entry");
+
+      var update = await RunCli("data/out", "data", "data/out.zip", "-r", "-D");
+
+      update.ExitCode.ShouldBe(0, update.Output);
+      using var archive = ZipFile.OpenRead(Path.Combine(data.FullName, "out.zip"));
+      archive.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal).ShouldBe([
+        "data/new.txt", "data/old.txt"
+      ]);
     }
 
     [Theory]
