@@ -77,7 +77,9 @@ namespace DnZip.Tests
       archiveService.Sources!.Count.ShouldBe(1);
       archiveService.Sources[0].Source.ShouldBeOfType<DirectoryInfo>();
       archiveService.Sources[0].Source.FullName.ShouldBe(sourceDirectory.FullName);
-      archiveService.Sources[0].EntryPath.ShouldBe(sourceDirectory.Name);
+      var volumeRoot = Path.GetPathRoot(sourceDirectory.FullName)!;
+      archiveService.Sources[0].EntryPath.ShouldBe(
+        Path.GetRelativePath(volumeRoot, sourceDirectory.FullName).Replace('\\', '/'));
       archiveService.RecursePaths.ShouldBeTrue();
       archiveService.NoDirEntries.ShouldBeFalse();
       archiveService.Password.ShouldBeEmpty();
@@ -97,8 +99,11 @@ namespace DnZip.Tests
 
       result.ShouldBe(0);
       archiveService.Sources.ShouldNotBeNull();
-      archiveService.Sources!.Select(source => source.EntryPath)
-        .ShouldBe([sourceDirectory.Name, Path.GetFileName(sourceFile)]);
+      var volumeRoot = Path.GetPathRoot(_workspace.RootPath)!;
+      archiveService.Sources!.Select(source => source.EntryPath).ShouldBe([
+        Path.GetRelativePath(volumeRoot, sourceDirectory.FullName).Replace('\\', '/'),
+        Path.GetRelativePath(volumeRoot, sourceFile).Replace('\\', '/')
+      ]);
     }
 
     [Fact]
