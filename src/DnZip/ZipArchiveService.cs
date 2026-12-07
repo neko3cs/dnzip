@@ -54,17 +54,17 @@ namespace DnZip
       bool noDirEntries
     )
     {
-      foreach (var file in directory.GetFiles())
+      if (!noDirEntries && entryPath is not ("" or "."))
       {
-        var fileEntryPath = ZipEntry.CleanName(Path.Combine(entryPath, file.Name));
-        AddFileEntry(zipStream, file, fileEntryPath);
+        AddDirectoryMarkerEntry(zipStream, directory, entryPath);
       }
 
       if (!recursePaths) return;
 
-      if (!noDirEntries)
+      foreach (var file in directory.GetFiles())
       {
-        AddDirectoryMarkerEntry(zipStream, directory, entryPath);
+        var fileEntryPath = ZipEntry.CleanName(Path.Combine(entryPath, file.Name));
+        AddFileEntry(zipStream, file, fileEntryPath);
       }
 
       foreach (var subDirectory in directory.GetDirectories())
