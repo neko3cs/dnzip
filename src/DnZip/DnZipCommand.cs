@@ -76,6 +76,11 @@ namespace DnZip
         Console.WriteLine($"Error: {e.Message}");
         return 16;
       }
+      catch (InvalidZipArchiveException e)
+      {
+        Console.WriteLine($"Error: {e.Message}");
+        return 3;
+      }
       catch (Exception e)
       {
         Console.WriteLine(e);

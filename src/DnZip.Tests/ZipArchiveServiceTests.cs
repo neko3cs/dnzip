@@ -1,6 +1,9 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using System.Text;
+using ICSharpCode.SharpZipLib.Zip;
 using DnZip;
 using Shouldly;
 using Xunit;
@@ -190,6 +193,119 @@ namespace DnZip.Tests
     }
 
     [Fact]
+    public void CreateArchive_ShouldKeepUnspecifiedEntriesAndReplaceMatchingEntry()
+    {
+      var output = Path.Combine(_workspace.RootPath, "output.zip");
+      using (var zip = new ZipOutputStream(File.Create(output)))
+      {
+        zip.SetComment("original comment");
+        WriteEntry(zip, "old.txt", "keep this");
+        WriteEntry(zip, "empty/", "");
+        WriteEntry(zip, "same.txt", "old content");
+      }
+
+      var same = Path.Combine(_workspace.RootPath, "same.txt");
+      var added = Path.Combine(_workspace.RootPath, "new.txt");
+      File.WriteAllText(same, "replacement");
+      File.WriteAllText(added, "new content");
+
+      _archiveService.CreateArchive(
+        new FileInfo(output),
+        [new ArchiveSource(new FileInfo(same), "same.txt"), new ArchiveSource(new FileInfo(added), "new.txt")],
+        recursePaths: false,
+        password: string.Empty,
+        noDirEntries: true);
+
+      var entries = ZipArchiveReader.GetEntries(output);
+      entries.Select(entry => entry.Name).Order(StringComparer.Ordinal)
+        .ShouldBe(["empty/", "new.txt", "old.txt", "same.txt"]);
+      entries.Single(entry => entry.Name == "empty/").IsDirectory.ShouldBeTrue();
+      entries.Single(entry => entry.Name == "old.txt").Content.ShouldBe("keep this");
+      entries.Single(entry => entry.Name == "same.txt").Content.ShouldBe("replacement");
+      entries.Single(entry => entry.Name == "new.txt").Content.ShouldBe("new content");
+      using var archive = new ZipFile(output);
+      archive.ZipFileComment.ShouldBe("original comment");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(256, false)]
+    public void CreateArchive_ShouldKeepOriginalPasswordForUnspecifiedEncryptedEntry(int aesKeySize, bool infoZipStored)
+    {
+      var output = Path.Combine(_workspace.RootPath, "mixed-passwords.zip");
+      using (var zip = new ZipOutputStream(File.Create(output)) { Password = "old-password" })
+      {
+        WriteEntry(zip, "secret.txt", "old secret", aesKeySize,
+          infoZipStored ? CompressionMethod.Stored : CompressionMethod.Deflated);
+      }
+
+      if (infoZipStored)
+      {
+        // Info-ZIP can mark a Stored ZipCrypto entry as requiring only ZIP 1.0.
+        var bytes = File.ReadAllBytes(output);
+        var centralOffset = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(bytes.Length - 6));
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(4), 10);
+        BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(centralOffset + 6), 10);
+        File.WriteAllBytes(output, bytes);
+      }
+
+      var added = Path.Combine(_workspace.RootPath, "new.txt");
+      File.WriteAllText(added, "new secret");
+
+      _archiveService.CreateArchive(
+        new FileInfo(output),
+        [new ArchiveSource(new FileInfo(added), "new.txt")],
+        recursePaths: false,
+        password: "new-password",
+        noDirEntries: false);
+
+      using var archive = new ZipFile(output);
+      var oldEntry = archive.GetEntry("secret.txt");
+      oldEntry.IsCrypted.ShouldBeTrue();
+      oldEntry.AESKeySize.ShouldBe(aesKeySize);
+      archive.Password = "old-password";
+      using (var reader = new StreamReader(archive.GetInputStream(oldEntry)))
+      {
+        reader.ReadToEnd().ShouldBe("old secret");
+      }
+
+      var newEntry = archive.GetEntry("new.txt");
+      newEntry.IsCrypted.ShouldBeTrue();
+      archive.Password = "new-password";
+      using var newReader = new StreamReader(archive.GetInputStream(newEntry));
+      newReader.ReadToEnd().ShouldBe("new secret");
+    }
+
+    [Fact]
+    public void CreateArchive_ShouldPreserveUnspecifiedDuplicateEntriesFromOlderArchives()
+    {
+      var output = Path.Combine(_workspace.RootPath, "legacy.zip");
+      using (var zip = new ZipOutputStream(File.Create(output)))
+      {
+        WriteEntry(zip, "keep.txt", "first copy");
+        WriteEntry(zip, "replace.txt", "previous content");
+        WriteEntry(zip, "keep.txt", "second copy");
+        WriteEntry(zip, "replace.txt", "another previous copy");
+      }
+
+      var replacement = Path.Combine(_workspace.RootPath, "replace.txt");
+      File.WriteAllText(replacement, "replacement");
+
+      _archiveService.CreateArchive(
+        new FileInfo(output),
+        [new ArchiveSource(new FileInfo(replacement), "replace.txt")],
+        recursePaths: false,
+        password: string.Empty,
+        noDirEntries: false);
+
+      var entries = ZipArchiveReader.GetEntries(output);
+      entries.Where(entry => entry.Name == "keep.txt").Select(entry => entry.Content)
+        .ShouldBe(["first copy", "second copy"]);
+      entries.Single(entry => entry.Name == "replace.txt").Content.ShouldBe("replacement");
+    }
+
+    [Fact]
     public void CreateArchive_ShouldThrow_WhenArchiveDirectoryDoesNotExist()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
@@ -207,6 +323,19 @@ namespace DnZip.Tests
     public void Dispose()
     {
       _workspace.Dispose();
+    }
+
+    private static void WriteEntry(
+      ZipOutputStream zip,
+      string name,
+      string content,
+      int aesKeySize = 0,
+      CompressionMethod method = CompressionMethod.Deflated)
+    {
+      var bytes = Encoding.UTF8.GetBytes(content);
+      zip.PutNextEntry(new ZipEntry(name) { Size = bytes.Length, AESKeySize = aesKeySize, CompressionMethod = method });
+      zip.Write(bytes, 0, bytes.Length);
+      zip.CloseEntry();
     }
   }
 }
