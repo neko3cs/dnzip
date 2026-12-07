@@ -102,6 +102,10 @@ dnzip output.zip ./docs ./src/appsettings.json ./assets --recurse-paths
 dnzip output.zip ./data --recurse-paths --no-dir-entries
 ```
 
+## 圧縮方式
+
+Deflateの既定レベルは `6` です。Info-ZIPと同様、`.Z`、`.zip`、`.zoo`、`.arc`、`.lzh`、`.arj` は大文字・小文字を区別してStoredで格納します。ほかのファイルはDeflateを使い、最初のブロック内で圧縮によるサイズ削減が見込めない場合はStoredで格納します。
+
 ## 既存ZIPの更新
 
 出力先にZIPがある場合は、同名のエントリを置き換え、新しいエントリを追加します。指定外のファイルやディレクトリはZIPに残り、指定外の暗号化エントリは元のパスワードで読み出せます。出力先のZIP自体は収録対象から除きます。
