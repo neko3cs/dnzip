@@ -4,9 +4,10 @@ SOLUTION := src/DnZip.slnx
 ARTIFACTS_DIR := $(CURDIR)/artifacts
 COVERAGE_DIR := $(ARTIFACTS_DIR)/coverage
 PACKAGE_DIR := $(ARTIFACTS_DIR)/packages
+RELEASE_PACKAGE_DIR := $(ARTIFACTS_DIR)/release-packages
 
 .DEFAULT_GOAL := help
-.PHONY: help build test pack publish-win-x64 check format-check format coverage coverage-report mutation-test
+.PHONY: help build test pack pack-release publish-win-x64 check format-check format coverage coverage-report mutation-test
 .NOTPARALLEL:
 
 help:
@@ -15,6 +16,7 @@ help:
 	@echo make test             Run all xUnit tests in Release
 	@echo make coverage         Run tests and write coverage to artifacts/coverage/
 	@echo make pack             Create the NuGet tool package in artifacts/packages/
+	@echo make pack-release     Create the Windows x64 and portable NuGet packages on Windows
 	@echo make publish-win-x64  Create the Windows x64 Native AOT executable in artifacts/win-x64/
 	@echo make check            Check formatting, build, test, and pack
 	@echo make format-check     Check solution formatting without writing changes
@@ -30,6 +32,9 @@ test:
 
 pack:
 	dotnet pack $(APP_PROJECT) --configuration Release --output "$(PACKAGE_DIR)"
+
+pack-release:
+	dotnet pack $(APP_PROJECT) --configuration Release -p:PackDnZipRelease=true --output "$(RELEASE_PACKAGE_DIR)"
 
 publish-win-x64:
 	dotnet publish $(APP_PROJECT) --configuration Release --runtime win-x64 -p:PublishAot=true --output "$(ARTIFACTS_DIR)/win-x64"
