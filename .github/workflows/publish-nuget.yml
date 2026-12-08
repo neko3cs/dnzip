@@ -9,8 +9,51 @@ permissions:
   contents: read
 
 jobs:
+  pack-release:
+    name: Pack and test release packages on Windows
+    runs-on: windows-2025
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Pack release packages
+        run: dotnet pack src/DnZip/DnZip.csproj --configuration Release -p:PackDnZipRelease=true --output artifacts/release-packages
+
+      - name: Test Windows tool installation
+        shell: pwsh
+        run: |
+          $toolPath = Join-Path $env:RUNNER_TEMP 'dnzip-tools'
+          dotnet tool install DnZip --tool-path $toolPath --source (Join-Path $PWD 'artifacts/release-packages')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Get-ChildItem (Join-Path $toolPath '.store') -Directory -Recurse -Filter 'dnzip.win-x64')) {
+            throw 'The Windows x64 package was not selected'
+          }
+          Set-Location $env:RUNNER_TEMP
+          Set-Content -LiteralPath 'a&b^c.txt' -Value 'package smoke test'
+          & (Join-Path $toolPath 'dnzip.exe') out.zip 'a&b^c.txt'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $PWD 'out.zip'))
+          try {
+            if ($null -eq $archive.GetEntry('a&b^c.txt')) { throw 'ZIP entry is missing' }
+          } finally {
+            $archive.Dispose()
+          }
+
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dnzip-release-packages
+          path: artifacts/release-packages/*.nupkg
+          if-no-files-found: error
+
   publish:
     name: Build, Test, and Publish to NuGet
+    needs: pack-release
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,15 +85,32 @@ jobs:
       - name: Check, test, and pack
         run: make check
 
+      - name: Download release packages
+        uses: actions/download-artifact@v4
+        with:
+          name: dnzip-release-packages
+          path: artifacts/release-packages
+
+      - name: Test portable package installation
+        run: |
+          tool_path="$RUNNER_TEMP/dnzip-tools"
+          dotnet tool install DnZip --tool-path "$tool_path" --source "$PWD/artifacts/release-packages"
+          "$tool_path/dnzip" --version
+
       - name: NuGet Login (Trusted Publishing)
         id: login
         uses: NuGet/login@v1
         with:
           user: ${{ secrets.NUGET_USER }}
 
-      - name: Push package to NuGet.org
+      - name: Push packages to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet nuget push artifacts/packages/*.nupkg \
-            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+          for package in DnZip.any.*.nupkg DnZip.win-x64.*.nupkg DnZip.[0-9]*.nupkg; do
+            dotnet nuget push "$package" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
+        working-directory: artifacts/release-packages

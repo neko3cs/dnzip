@@ -36,7 +36,9 @@ dotnet tool install DnZip
 dotnet tool update --global DnZip
 ```
 
-Windows x64 で起動時間を短縮したい場合は、.NET 10 SDK と Visual Studio の「C++ によるデスクトップ開発」を用意し、リポジトリのルートで `make publish-win-x64` を実行します。生成された `artifacts/win-x64/DnZip.exe` を直接実行できます。
+NuGetからインストールすると、Windows x64では起動時のJITコンパイルを減らすReadyToRun版が自動で選ばれます。ほかの環境では汎用版が選ばれます。どちらも.NET 10ランタイム上で同じ `dnzip` コマンドを使います。
+
+Windows x64向けの単体実行ファイルをソースから作るには、.NET 10 SDKとVisual Studioの「C++ によるデスクトップ開発」を用意し、リポジトリのルートで `make publish-win-x64` を実行します。生成された `artifacts/win-x64/DnZip.exe` を直接実行できます。
 
 ## 使い方
 
