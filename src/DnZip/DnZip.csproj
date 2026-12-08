@@ -23,7 +23,8 @@
 
   <PropertyGroup Condition="'$(PackDnZipRelease)' == 'true'">
     <RuntimeIdentifiers>win-x64;any</RuntimeIdentifiers>
-    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' == 'win-x64'">true</PublishReadyToRun>
+    <!-- Restore the ReadyToRun packs in the outer build before packing the Windows tool. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishReadyToRun>
     <SelfContained>false</SelfContained>
     <!-- Keep the .NET tool shim so Windows arguments pass through without a batch wrapper. -->
     <UseAppHost>false</UseAppHost>
