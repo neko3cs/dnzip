@@ -14,6 +14,11 @@ namespace DnZip.Tests
     public string Password { get; private set; } = string.Empty;
     public bool NoDirEntries { get; private set; }
     public int CallCount { get; private set; }
+    public int StreamCallCount { get; private set; }
+    public Stream? InputStream { get; private set; }
+    public Stream? OutputStream { get; private set; }
+    public ArchiveUpdateResult? ResultToReturn { get; set; }
+    public string? UnreadablePathToReport { get; set; }
     public Exception? ExceptionToThrow { get; set; }
 
     public ArchiveUpdateResult CreateArchive(
@@ -31,12 +36,29 @@ namespace DnZip.Tests
       Password = getPassword();
       NoDirEntries = noDirEntries;
 
+      if (UnreadablePathToReport is not null)
+      {
+        reportUnreadable?.Invoke(UnreadablePathToReport);
+      }
+
       if (ExceptionToThrow is not null)
       {
         throw ExceptionToThrow;
       }
 
-      return new ArchiveUpdateResult(sources.Select(source => source.EntryPath).ToArray(), [], false);
+      return ResultToReturn ?? new ArchiveUpdateResult(sources.Select(source => source.EntryPath).ToArray(), [], false);
+    }
+
+    public void CreateStreamArchive(Stream input, Stream output)
+    {
+      StreamCallCount++;
+      InputStream = input;
+      OutputStream = output;
+
+      if (ExceptionToThrow is not null)
+      {
+        throw ExceptionToThrow;
+      }
     }
   }
 }

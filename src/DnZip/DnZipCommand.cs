@@ -68,13 +68,16 @@ namespace DnZip
         }
       }
 
-      if (options.Count == 0 && operands.Count == 0 && args.Length > 0)
+      if (operands.Count == 0 && args.Length > 0 && options.TrueForAll(IsKnownCommandOption))
       {
         throw new ArchiveOperationException(ZipExitCode.InvalidArguments, "Specify an output archive.");
       }
 
       return [.. options, .. operands];
     }
+
+    private static bool IsKnownCommandOption(string option) =>
+      option is "-r" or "--recurse-paths" or "-e" or "--encrypt" or "-D" or "--no-dir-entries";
 
     private static string DecodeOperand(string value) => value.StartsWith('\0') ? value[1..] : value;
 
@@ -123,6 +126,26 @@ namespace DnZip
 
         if (result.HasUnreadableInputs) return (int)ZipExitCode.UnreadableInputs;
         if (result.AddedEntries.Count + result.UpdatedEntries.Count == 0) return ReportNothingToDo();
+        return (int)ZipExitCode.Success;
+      }
+      catch (ArchiveOperationException e)
+      {
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)e.ExitCode;
+      }
+      catch (Exception e)
+      {
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)ZipExitCode.WriteError;
+      }
+    }
+
+    public int CompressStream(Stream input, Stream output)
+    {
+      try
+      {
+        _archiveService.CreateStreamArchive(input, output);
+        Console.Error.WriteLine("  adding: -");
         return (int)ZipExitCode.Success;
       }
       catch (ArchiveOperationException e)
