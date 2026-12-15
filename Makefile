@@ -7,7 +7,7 @@ PACKAGE_DIR := $(ARTIFACTS_DIR)/packages
 RELEASE_PACKAGE_DIR := $(ARTIFACTS_DIR)/release-packages
 
 .DEFAULT_GOAL := help
-.PHONY: help build test pack pack-release publish-win-x64 check format-check format coverage coverage-report mutation-test
+.PHONY: help build test pack pack-release publish-win-x64 check format-check format coverage coverage-report mutation-test security-audit
 .NOTPARALLEL:
 
 help:
@@ -23,6 +23,7 @@ help:
 	@echo make format           Format the solution
 	@echo make coverage-report  Generate reports from collected coverage with ReportGenerator
 	@echo make mutation-test    Run Stryker.NET with an 80 percent minimum score
+	@echo make security-audit   Audit direct and transitive dependencies for vulnerabilities
 
 build:
 	dotnet build $(APP_PROJECT) --configuration Release
@@ -55,3 +56,7 @@ coverage-report:
 
 mutation-test:
 	cd "$(TEST_DIR)" && dotnet stryker --break-at 80
+
+security-audit:
+	dotnet restore $(APP_PROJECT) --force-evaluate -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=high -p:WarningsAsErrors=NU1903%3BNU1904
+	dotnet package list --project $(APP_PROJECT) --vulnerable --include-transitive
