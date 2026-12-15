@@ -34,9 +34,7 @@ namespace DnZip
       {
         if (isOutputRedirected)
         {
-          using var input = openStandardInput();
-          using var output = openStandardOutput();
-          return command.CompressStream(input, output);
+          return command.CompressStream(openStandardInput, openStandardOutput);
         }
 
         args = ["--help"];

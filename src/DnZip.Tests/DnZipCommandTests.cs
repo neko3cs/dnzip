@@ -7,6 +7,7 @@ using Xunit;
 
 namespace DnZip.Tests
 {
+  [Collection("Console")]
   public class DnZipCommandTests : IDisposable
   {
     private readonly TestWorkspace _workspace = new();

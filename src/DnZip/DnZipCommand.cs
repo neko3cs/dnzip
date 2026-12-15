@@ -140,6 +140,21 @@ namespace DnZip
       }
     }
 
+    public int CompressStream(Func<Stream> openInput, Func<Stream> openOutput)
+    {
+      try
+      {
+        using var input = OpenStandardStream(openInput, ZipExitCode.ReadError, "Cannot read standard input");
+        using var output = OpenStandardStream(openOutput, ZipExitCode.WriteError, "Cannot write ZIP archive to standard output");
+        return CompressStream(input, output);
+      }
+      catch (ArchiveOperationException e)
+      {
+        Console.Error.WriteLine($"Error: {e.Message}");
+        return (int)e.ExitCode;
+      }
+    }
+
     public int CompressStream(Stream input, Stream output)
     {
       try
@@ -157,6 +172,18 @@ namespace DnZip
       {
         Console.Error.WriteLine($"Error: {e.Message}");
         return (int)ZipExitCode.WriteError;
+      }
+    }
+
+    private static Stream OpenStandardStream(Func<Stream> openStream, ZipExitCode errorCode, string errorPrefix)
+    {
+      try
+      {
+        return openStream();
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+        throw new ArchiveOperationException(errorCode, $"{errorPrefix}: {e.Message}", e);
       }
     }
 
