@@ -4,6 +4,15 @@ This document captures the current project-specific guidance for AI agents worki
 
 DnZip is a .NET CLI tool for creating ZIP archives with optional encryption, recursive directory support, multiple input paths, and optional omission of directory entries.
 
+## Design documents
+
+Read the authoritative design documents under `docs/` before changing behavior, architecture, or verification rules:
+
+- [docs/architecture.md](docs/architecture.md) (and `docs/adr/`): architecture style, boundaries, technology stack, persistence/concurrency, and coding rules
+- [docs/requirements.md](docs/requirements.md) (and `docs/scenarios/`): goals, scope, business scenarios (BDD), functional/non-functional requirements, and acceptance criteria
+- [docs/specification.md](docs/specification.md): component structure, state transitions, business rules, CLI/ZIP I/F, and error/exit-code specifications
+- [docs/tests.md](docs/tests.md): test levels, test environment, 8-kind quality gates, and exit criteria
+
 ## Development commands
 
 When building, testing, or packaging DnZip, AI agents must use the corresponding Makefile target from the repository root. Run `make` for the full target list.
@@ -11,10 +20,14 @@ When building, testing, or packaging DnZip, AI agents must use the corresponding
 - `make build` restores dependencies and builds DnZip in Release.
 - `make test` runs all xUnit tests in Release.
 - `make pack` creates the Release NuGet tool package in `artifacts/packages/`.
+- `make pack-release` creates the Windows x64 ReadyToRun and portable (`any`) NuGet packages on Windows.
+- `make publish-win-x64` creates the Windows x64 Native AOT executable in `artifacts/win-x64/`.
 - `make check` runs `format-check`, `build`, `test`, and `pack` in order.
+- `make format-check` checks solution formatting without writing changes.
 - `make format` formats the solution.
 - `make coverage` collects coverage under `artifacts/coverage/`. Run `make coverage-report` after collection if ReportGenerator is available.
 - `make mutation-test` requires Stryker.NET and enforces the 80% mutation score threshold.
+- `make security-audit` audits direct and transitive NuGet dependencies for High/Critical vulnerabilities.
 
 The Makefile uses `src/DnZip.Tests/` as the working directory for test-related recipes.
 
@@ -38,10 +51,18 @@ dotnet run --project src/DnZip/DnZip.csproj -- output.zip ./data ./assets --recu
 
 ## Current code structure
 
-- `src/DnZip/Program.cs`: composition root only; registers encoding and starts `ConsoleAppFramework`
+- `src/DnZip/Program.cs`: composition root; registers encoding, prepares CLI arguments, starts `ConsoleAppFramework`, and maps argument-parse exit codes
 - `src/DnZip/DnZipCommand.cs`: CLI command logic, validation, exit-code behavior, password confirmation, and source path resolution
-- `src/DnZip/ArchiveSource.cs`: resolved archive input with its final entry path
-- `src/DnZip/ZipArchiveService.cs`: ZIP archive creation and recursive entry writing
+- `src/DnZip/ArchiveSource.cs`: resolved archive input with its normalized entry path and original input path
+- `src/DnZip/ArchiveUpdateResult.cs`: summary of added/updated entry names and unreadable-input flag
+- `src/DnZip/ArchiveOperationException.cs`: domain exception carrying a `ZipExitCode`
+- `src/DnZip/ZipExitCode.cs`: Info-ZIP compatible CLI exit-code definitions
+- `src/DnZip/ZipArchiveService.cs`: ZIP archive creation/updating, cross-process Mutex serialization, entry enumeration, and atomic staging/publishing
+- `src/DnZip/ZipCentralDirectory.cs`: existing ZIP validation (including ZIP64 and archive comments) and passthrough merging
+- `src/DnZip/ZipCentralDirectoryEntry.cs`: central directory entry validation, raw local-record copying, and ZIP64 offset rewriting
+- `src/DnZip/ZipEntryCompression.cs`: Deflate vs. Stored selection (stored suffixes and first-block probe)
+- `src/DnZip/DeflateBlockSize.cs`: single-block Deflate size estimator for Info-ZIP compatible Stored fallback
+- `src/DnZip/FileIdentity.cs`: OS file-identity lookup (Windows `GetFileInformationByHandleEx`, Linux `statx`) to exclude output archive hard links
 - `src/DnZip/IPasswordPrompt.cs`: abstraction for password input
 - `src/DnZip/SharpromptPasswordPrompt.cs`: production implementation using `Sharprompt`
 - `src/DnZip/IArchiveService.cs`: abstraction for archive creation
@@ -52,15 +73,16 @@ Keep a strict **one file, one class** rule.
 
 Examples:
 
+- `src/DnZip.Tests/ProgramTests.cs`
+- `src/DnZip.Tests/DnZipCliTests.cs`
 - `src/DnZip.Tests/DnZipCommandTests.cs`
 - `src/DnZip.Tests/ZipArchiveServiceTests.cs`
+- `src/DnZip.Tests/ZipCentralDirectoryTests.cs`
 - `src/DnZip.Tests/FakePasswordPrompt.cs`
 - `src/DnZip.Tests/FakeArchiveService.cs`
 - `src/DnZip.Tests/TestWorkspace.cs`
 
 Do not re-introduce a single large test file that mixes unrelated test classes or helper classes.
-
-`Program` is intentionally thin and should generally not need direct tests.
 
 ## Code style and conventions
 
