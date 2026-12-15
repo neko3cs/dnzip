@@ -1,4 +1,4 @@
-name: CI
+name: Quality Gate
 
 on:
   push:
@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: Format, Build, Test, Pack, and Security Audit
+  quality-gate:
+    name: Quality Gate (Format, Build, Test, Pack, Security Audit)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
