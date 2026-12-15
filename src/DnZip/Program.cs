@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using ConsoleAppFramework;
@@ -9,17 +10,35 @@ namespace DnZip
   {
     internal static async Task<int> Main(string[] args)
     {
+      return await RunAsync(
+        args,
+        Console.IsOutputRedirected,
+        Console.OpenStandardInput,
+        Console.OpenStandardOutput);
+    }
+
+    internal static async Task<int> RunAsync(
+      string[] args,
+      bool isOutputRedirected,
+      Func<Stream> openStandardInput,
+      Func<Stream> openStandardOutput)
+    {
       Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-      if (args.Length == 0 && (Console.IsInputRedirected || Console.IsOutputRedirected))
-      {
-        Console.Error.WriteLine("Error: Specify an output archive and source paths. Use --help for usage.");
-        return (int)ZipExitCode.InvalidArguments;
-      }
 
       var command = new DnZipCommand(
         new SharpromptPasswordPrompt(),
         new ZipArchiveService()
       );
+
+      if (args.Length == 0)
+      {
+        if (isOutputRedirected)
+        {
+          return command.CompressStream(openStandardInput, openStandardOutput);
+        }
+
+        args = ["--help"];
+      }
 
       try
       {

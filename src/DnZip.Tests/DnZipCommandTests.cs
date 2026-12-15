@@ -7,6 +7,7 @@ using Xunit;
 
 namespace DnZip.Tests
 {
+  [Collection("Console")]
   public class DnZipCommandTests : IDisposable
   {
     private readonly TestWorkspace _workspace = new();
@@ -24,12 +25,117 @@ namespace DnZip.Tests
     [Theory]
     [InlineData("-9", "Argument '-9' is not recognized.")]
     [InlineData("--", "Specify an output archive.")]
+    [InlineData("-e", "Specify an output archive.")]
+    [InlineData("-r", "Specify an output archive.")]
+    [InlineData("-D", "Specify an output archive.")]
+    [InlineData("-rDe", "Specify an output archive.")]
+    [InlineData("--encrypt", "Specify an output archive.")]
+    [InlineData("--recurse-paths", "Specify an output archive.")]
+    [InlineData("--no-dir-entries", "Specify an output archive.")]
     public void PrepareArguments_ShouldRejectUnsupportedNumericOptionsAndMissingOutput(string value, string message)
     {
       var error = Should.Throw<ArchiveOperationException>(() => DnZipCommand.PrepareArguments([value]));
 
       error.ExitCode.ShouldBe(ZipExitCode.InvalidArguments);
       error.Message.ShouldBe(message);
+    }
+
+    [Theory]
+    [InlineData("-h")]
+    [InlineData("--help")]
+    [InlineData("--version")]
+    public void PrepareArguments_ShouldAllowHelpAndVersionWithoutOutputArchive(string option)
+    {
+      DnZipCommand.PrepareArguments([option]).ShouldBe([option]);
+    }
+
+    [Fact]
+    public void PrepareArguments_ShouldReturnEmptyForEmptyArguments()
+    {
+      DnZipCommand.PrepareArguments([]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CompressStream_ShouldDelegateToArchiveServiceAndReportAddingToStandardError()
+    {
+      var archiveService = new FakeArchiveService();
+      var command = CreateCommand(archiveService: archiveService);
+      using var input = new MemoryStream();
+      using var output = new MemoryStream();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.CompressStream(input, output);
+
+        result.ShouldBe((int)ZipExitCode.Success);
+        archiveService.StreamCallCount.ShouldBe(1);
+        archiveService.InputStream.ShouldBeSameAs(input);
+        archiveService.OutputStream.ShouldBeSameAs(output);
+        consoleError.ToString().ShouldContain("adding: -");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Theory]
+    [InlineData((int)ZipExitCode.ReadError, "Cannot read standard input")]
+    [InlineData((int)ZipExitCode.WriteError, "Cannot write ZIP archive to standard output")]
+    public void CompressStream_ShouldReturnExitCodeFromArchiveOperationException(int expectedCode, string message)
+    {
+      var archiveService = new FakeArchiveService
+      {
+        ExceptionToThrow = new ArchiveOperationException((ZipExitCode)expectedCode, message)
+      };
+      var command = CreateCommand(archiveService: archiveService);
+      using var input = new MemoryStream();
+      using var output = new MemoryStream();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.CompressStream(input, output);
+
+        result.ShouldBe(expectedCode);
+        consoleError.ToString().ShouldContain($"Error: {message}");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Fact]
+    public void CompressStream_ShouldReturnWriteErrorForUnexpectedException()
+    {
+      var archiveService = new FakeArchiveService
+      {
+        ExceptionToThrow = new InvalidOperationException("unexpected failure")
+      };
+      var command = CreateCommand(archiveService: archiveService);
+      using var input = new MemoryStream();
+      using var output = new MemoryStream();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.CompressStream(input, output);
+
+        result.ShouldBe((int)ZipExitCode.WriteError);
+        consoleError.ToString().ShouldContain("Error: unexpected failure");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
     }
 
     [Fact]
@@ -40,13 +146,24 @@ namespace DnZip.Tests
       var originalSpelling = Path.Combine(_workspace.RootPath, ".", "input.txt");
       var archiveService = new FakeArchiveService();
       var command = CreateCommand(archiveService: archiveService);
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
-      var result = command.Compress(Path.Combine(_workspace.RootPath, "output.zip"), [originalSpelling]);
+      try
+      {
+        var result = command.Compress(Path.Combine(_workspace.RootPath, "output.zip"), [originalSpelling]);
 
-      result.ShouldBe((int)ZipExitCode.Success);
-      var source = archiveService.Sources!.Single();
-      source.Source.FullName.ShouldBe(inputPath);
-      source.InputPath.ShouldBe(originalSpelling);
+        result.ShouldBe((int)ZipExitCode.Success);
+        consoleError.ToString().ShouldBeEmpty();
+        var source = archiveService.Sources!.Single();
+        source.Source.FullName.ShouldBe(inputPath);
+        source.InputPath.ShouldBe(originalSpelling);
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
     }
 
     [Fact]
@@ -54,10 +171,21 @@ namespace DnZip.Tests
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var command = CreateCommand();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
-      var result = command.Compress(string.Empty, [sourceDirectory.FullName]);
+      try
+      {
+        var result = command.Compress(string.Empty, [sourceDirectory.FullName]);
 
-      result.ShouldBe(16);
+        result.ShouldBe(16);
+        consoleError.ToString().ShouldContain("Error: Specify an output archive.");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
     }
 
     [Fact]
@@ -65,11 +193,164 @@ namespace DnZip.Tests
     {
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
       var command = CreateCommand();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
 
-      var result = command.Compress(archivePath, []);
+      try
+      {
+        var result = command.Compress(archivePath, []);
 
-      result.ShouldBe(12);
-      File.Exists(archivePath).ShouldBeFalse();
+        result.ShouldBe(12);
+        File.Exists(archivePath).ShouldBeFalse();
+        consoleError.ToString().ShouldContain("Error: Nothing to do.");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Fact]
+    public void Compress_ShouldWarnAndReturnNothingToDo_WhenSourcePathIsEmptyString()
+    {
+      var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
+      var command = CreateCommand();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.Compress(archivePath, [string.Empty]);
+
+        result.ShouldBe((int)ZipExitCode.NothingToDo);
+        var lines = consoleError.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines.ShouldBe([
+          "Warning: Source path not found: (empty path)",
+          "Error: Nothing to do. No archive entries matched."
+        ]);
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Fact]
+    public void Compress_ShouldReportOutputError_WhenArchivePathContainsInvalidCharacters()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
+      File.WriteAllText(inputPath, "source");
+      var command = CreateCommand();
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.Compress("bad\0path.zip", [inputPath]);
+
+        result.ShouldBe((int)ZipExitCode.OutputError);
+        consoleError.ToString().ShouldContain("Cannot create output archive");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Fact]
+    public void Compress_ShouldReportUnreadableWarningAndReturnUnreadableInputs()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
+      File.WriteAllText(inputPath, "source");
+      var archiveService = new FakeArchiveService
+      {
+        UnreadablePathToReport = "locked.txt",
+        ResultToReturn = new ArchiveUpdateResult([], [], HasUnreadableInputs: true)
+      };
+      var command = CreateCommand(archiveService: archiveService);
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      Console.SetError(consoleError);
+
+      try
+      {
+        var result = command.Compress(Path.Combine(_workspace.RootPath, "output.zip"), [inputPath]);
+
+        result.ShouldBe((int)ZipExitCode.UnreadableInputs);
+        consoleError.ToString().ShouldContain("Warning: Cannot read source path: locked.txt");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+      }
+    }
+
+    [Fact]
+    public void Compress_ShouldAppendZipExtensionAndReportAddedAndUpdatedEntries()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
+      File.WriteAllText(inputPath, "source");
+      var archiveService = new FakeArchiveService
+      {
+        ResultToReturn = new ArchiveUpdateResult(["added.txt"], ["updated.txt"], false)
+      };
+      var command = CreateCommand(archiveService: archiveService);
+      using var consoleOut = new StringWriter();
+      var originalOut = Console.Out;
+      Console.SetOut(consoleOut);
+
+      try
+      {
+        var result = command.Compress(Path.Combine(_workspace.RootPath, "output"), [inputPath]);
+
+        result.ShouldBe((int)ZipExitCode.Success);
+        archiveService.ArchiveFile!.Name.ShouldBe("output.zip");
+        consoleOut.ToString().ShouldContain("  adding: added.txt");
+        consoleOut.ToString().ShouldContain("  updating: updated.txt");
+      }
+      finally
+      {
+        Console.SetOut(originalOut);
+      }
+    }
+
+    [Fact]
+    public void Compress_ShouldReturnSuccess_WhenOnlyUpdatedEntriesExist()
+    {
+      var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
+      File.WriteAllText(inputPath, "source");
+      var archiveService = new FakeArchiveService
+      {
+        ResultToReturn = new ArchiveUpdateResult([], ["updated.txt"], false)
+      };
+      var command = CreateCommand(archiveService: archiveService);
+
+      var result = command.Compress(Path.Combine(_workspace.RootPath, "output.zip"), [inputPath]);
+
+      result.ShouldBe((int)ZipExitCode.Success);
+    }
+
+    [Fact]
+    public void Compress_ShouldDecodeEscapedOperands()
+    {
+      var dashFile = Path.Combine(_workspace.RootPath, "-dash.txt");
+      File.WriteAllText(dashFile, "dash");
+      var archiveService = new FakeArchiveService();
+      var command = CreateCommand(archiveService: archiveService);
+
+      var result = command.Compress(
+        "\0" + Path.Combine(_workspace.RootPath, "-out.zip"),
+        recursePaths: false,
+        encrypt: false,
+        noDirEntries: false,
+        "\0" + dashFile);
+
+      result.ShouldBe((int)ZipExitCode.Success);
+      archiveService.ArchiveFile!.Name.ShouldBe("-out.zip");
+      archiveService.Sources!.Single().Source.FullName.ShouldBe(dashFile);
     }
 
     [Fact]

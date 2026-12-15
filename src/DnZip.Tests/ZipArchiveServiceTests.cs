@@ -575,6 +575,135 @@ namespace DnZip.Tests
       File.Exists(archivePath).ShouldBeFalse();
     }
 
+    [Fact]
+    public void CreateArchive_ShouldThrowOutputError_WhenArchivePathIsAnExistingDirectory()
+    {
+      var sourceDirectory = _workspace.CreateSourceDirectory("source");
+      var existingDirectory = _workspace.CreateSourceDirectory("existing_dir");
+
+      var error = Should.Throw<ArchiveOperationException>(() =>
+        _archiveService.CreateArchive(
+          new FileInfo(existingDirectory.FullName),
+          [new ArchiveSource(sourceDirectory, sourceDirectory.Name)],
+          recursePaths: false,
+          getPassword: () => string.Empty,
+          noDirEntries: false));
+
+      error.ExitCode.ShouldBe(ZipExitCode.OutputError);
+      error.Message.ShouldContain("Cannot create output archive");
+    }
+
+    [Fact]
+    public void CreateStreamArchive_ShouldCompressInputToDashEntryWithDataDescriptorOnNonSeekableOutput()
+    {
+      var inputBytes = Encoding.UTF8.GetBytes("hello filter mode\n");
+      using var input = new MemoryStream(inputBytes);
+      using var rawOutput = new MemoryStream();
+      using var nonSeekableOutput = new NonSeekableStream(rawOutput);
+
+      var beforeUtc = DateTime.UtcNow.AddSeconds(-2);
+      _archiveService.CreateStreamArchive(input, nonSeekableOutput);
+      var afterUtc = DateTime.UtcNow.AddSeconds(2);
+
+      nonSeekableOutput.IsDisposed.ShouldBeFalse();
+      nonSeekableOutput.FlushCount.ShouldBeGreaterThan(0);
+
+      var zipBytes = rawOutput.ToArray();
+      // Local file header signature (PK\x03\x04) and general purpose bit flag bit 3 (Data Descriptor = 0x0008).
+      BinaryPrimitives.ReadUInt32LittleEndian(zipBytes.AsSpan(0, 4)).ShouldBe(0x04034B50u);
+      var generalPurposeFlags = BinaryPrimitives.ReadUInt16LittleEndian(zipBytes.AsSpan(6, 2));
+      (generalPurposeFlags & 0x0008).ShouldBe(0x0008);
+
+      rawOutput.Position = 0;
+      using var zipFile = new ZipFile(rawOutput);
+      zipFile.Count.ShouldBe(1);
+      var entry = zipFile[0];
+      entry.Name.ShouldBe("-");
+      entry.IsUnicodeText.ShouldBeFalse();
+      entry.IsCrypted.ShouldBeFalse();
+      entry.CompressionMethod.ShouldBe(CompressionMethod.Deflated);
+      entry.Size.ShouldBe(inputBytes.Length);
+
+      using var extra = new ZipExtraData(entry.ExtraData);
+      var unixData = extra.GetData<ExtendedUnixData>();
+      unixData.ShouldNotBeNull();
+      unixData.ModificationTime.ShouldBeInRange(beforeUtc, afterUtc);
+
+      using var entryStream = zipFile.GetInputStream(entry);
+      using var extracted = new MemoryStream();
+      entryStream.CopyTo(extracted);
+      extracted.ToArray().ShouldBe(inputBytes);
+    }
+
+    [Fact]
+    public void CreateStreamArchive_ShouldCreateValidEmptyEntryWhenInputIsEmpty()
+    {
+      using var input = new MemoryStream([]);
+      using var rawOutput = new MemoryStream();
+      using var nonSeekableOutput = new NonSeekableStream(rawOutput);
+
+      _archiveService.CreateStreamArchive(input, nonSeekableOutput);
+
+      rawOutput.Position = 0;
+      using var zipFile = new ZipFile(rawOutput);
+      zipFile.Count.ShouldBe(1);
+      var entry = zipFile[0];
+      entry.Name.ShouldBe("-");
+      entry.Size.ShouldBe(0);
+
+      using var entryStream = zipFile.GetInputStream(entry);
+      using var extracted = new MemoryStream();
+      entryStream.CopyTo(extracted);
+      extracted.ToArray().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CreateStreamArchive_ShouldPreserveArbitraryBinaryBytes()
+    {
+      var binaryData = new byte[] { 0x00, 0x01, 0x0A, 0x0D, 0x0A, 0x7F, 0x80, 0xFE, 0xFF, 0x00 };
+      using var input = new MemoryStream(binaryData);
+      using var rawOutput = new MemoryStream();
+      using var nonSeekableOutput = new NonSeekableStream(rawOutput);
+
+      _archiveService.CreateStreamArchive(input, nonSeekableOutput);
+
+      rawOutput.Position = 0;
+      using var zipFile = new ZipFile(rawOutput);
+      var entry = zipFile[0];
+      entry.Name.ShouldBe("-");
+
+      using var entryStream = zipFile.GetInputStream(entry);
+      using var extracted = new MemoryStream();
+      entryStream.CopyTo(extracted);
+      extracted.ToArray().ShouldBe(binaryData);
+    }
+
+    [Fact]
+    public void CreateStreamArchive_ShouldThrowReadErrorWhenInputFails()
+    {
+      using var input = new FailingStream(failOnRead: true, failOnWrite: false);
+      using var output = new MemoryStream();
+
+      var error = Should.Throw<ArchiveOperationException>(() =>
+        _archiveService.CreateStreamArchive(input, output));
+
+      error.ExitCode.ShouldBe(ZipExitCode.ReadError);
+      error.Message.ShouldContain("Cannot read standard input");
+    }
+
+    [Fact]
+    public void CreateStreamArchive_ShouldThrowWriteErrorWhenOutputFails()
+    {
+      using var input = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
+      using var output = new FailingStream(failOnRead: false, failOnWrite: true);
+
+      var error = Should.Throw<ArchiveOperationException>(() =>
+        _archiveService.CreateStreamArchive(input, output));
+
+      error.ExitCode.ShouldBe(ZipExitCode.WriteError);
+      error.Message.ShouldContain("Cannot write ZIP archive to standard output");
+    }
+
     public void Dispose()
     {
       _workspace.Dispose();

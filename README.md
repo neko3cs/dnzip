@@ -12,6 +12,7 @@ NuGet でグローバルツールまたはローカルツールとして配布�
 - サブディレクトリを再帰的に収録する
 - プロンプトで入力したパスワードで ZIP を暗号化する
 - `zip -D` と同様にディレクトリエントリを省略する
+- 標準出力をリダイレクトした引数なし実行（フィルタモード）で、標準入力のデータをエントリ名 `-` として圧縮し標準出力へ書き出す
 - ASCIIのエントリ名はUnicodeフラグなしで、日本語などの非ASCII名はUTF-8とUnicodeフラグ付きで記録する
 - ファイルとディレクトリの最終更新日時をZIPのDOS日時で記録し、符号付き32ビットのUnix秒で表せる日時はExtended TimestampにUTCで記録する
 
@@ -106,6 +107,12 @@ dnzip output.zip ./docs ./src/appsettings.json ./assets --recurse-paths
 
 ```sh
 dnzip output.zip ./data --recurse-paths --no-dir-entries
+```
+
+標準入力のデータをフィルタモードで圧縮し、標準出力へ書き出します（進捗 `adding: -` は標準エラー出力へ表示されます）。
+
+```sh
+echo "hello" | dnzip > out.zip
 ```
 
 ## 圧縮方式
