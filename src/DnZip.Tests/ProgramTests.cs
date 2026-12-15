@@ -7,6 +7,7 @@ using Shouldly;
 
 namespace DnZip.Tests
 {
+  [Collection("Console")]
   public sealed class ProgramTests
   {
     [Theory]
@@ -135,6 +136,58 @@ namespace DnZip.Tests
       }
       finally
       {
+        Environment.ExitCode = savedExitCode;
+      }
+    }
+
+    [Fact]
+    public async Task RunAsync_ShouldReturnReadErrorWhenStandardInputCannotBeOpened()
+    {
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      var savedExitCode = Environment.ExitCode;
+      Console.SetError(consoleError);
+      try
+      {
+        Environment.ExitCode = 0;
+        var exitCode = await Program.RunAsync(
+          [],
+          isOutputRedirected: true,
+          openStandardInput: () => throw new IOException("stdin unavailable"),
+          openStandardOutput: () => Stream.Null);
+
+        exitCode.ShouldBe((int)ZipExitCode.ReadError);
+        consoleError.ToString().ShouldContain("Error: Cannot read standard input: stdin unavailable");
+      }
+      finally
+      {
+        Console.SetError(originalError);
+        Environment.ExitCode = savedExitCode;
+      }
+    }
+
+    [Fact]
+    public async Task RunAsync_ShouldReturnWriteErrorWhenStandardOutputCannotBeOpened()
+    {
+      using var consoleError = new StringWriter();
+      var originalError = Console.Error;
+      var savedExitCode = Environment.ExitCode;
+      Console.SetError(consoleError);
+      try
+      {
+        Environment.ExitCode = 0;
+        var exitCode = await Program.RunAsync(
+          [],
+          isOutputRedirected: true,
+          openStandardInput: () => new MemoryStream(),
+          openStandardOutput: () => throw new IOException("stdout unavailable"));
+
+        exitCode.ShouldBe((int)ZipExitCode.WriteError);
+        consoleError.ToString().ShouldContain("Error: Cannot write ZIP archive to standard output: stdout unavailable");
+      }
+      finally
+      {
+        Console.SetError(originalError);
         Environment.ExitCode = savedExitCode;
       }
     }

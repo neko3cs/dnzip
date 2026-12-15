@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using Shouldly;
 
 namespace DnZip.Tests
@@ -343,7 +344,7 @@ namespace DnZip.Tests
     [Fact]
     public async Task Cli_ShouldCompressStandardInputToStandardOutputInFilterMode()
     {
-      var input = System.Text.Encoding.UTF8.GetBytes("hello\n");
+      var input = Encoding.UTF8.GetBytes("hello\n");
 
       var result = await RunCliWithStandardInput(input);
 
