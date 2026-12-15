@@ -14,5 +14,7 @@ namespace DnZip
       bool noDirEntries,
       Action<string>? reportUnreadable = null
     );
+
+    void CreateStreamArchive(Stream input, Stream output);
   }
 }

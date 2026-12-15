@@ -56,6 +56,62 @@ namespace DnZip
       }
     }
 
+    public void CreateStreamArchive(Stream input, Stream output)
+    {
+      var codec = CreateStringCodec();
+      var buffer = new byte[81920];
+      var zipStream = new ZipOutputStream(output, codec) { IsStreamOwner = false, NameTransform = null };
+      var finished = false;
+      try
+      {
+        try
+        {
+          zipStream.SetLevel(ZipEntryCompression.DeflateLevel);
+          var entry = CreateEntry("-", DateTime.UtcNow);
+          zipStream.PutNextEntry(entry);
+
+          while (true)
+          {
+            int count;
+            try
+            {
+              count = input.Read(buffer, 0, buffer.Length);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+              throw new ArchiveOperationException(ZipExitCode.ReadError, $"Cannot read standard input: {e.Message}", e);
+            }
+
+            if (count == 0) break;
+            zipStream.Write(buffer, 0, count);
+          }
+
+          zipStream.Finish();
+          output.Flush();
+          finished = true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ZipException)
+        {
+          throw new ArchiveOperationException(ZipExitCode.WriteError, $"Cannot write ZIP archive to standard output: {e.Message}", e);
+        }
+      }
+      finally
+      {
+        try
+        {
+          zipStream.Dispose();
+        }
+        catch (Exception e) when (!finished && e is (IOException or UnauthorizedAccessException or ZipException))
+        {
+          // Discarding an unfinished ZIP must preserve the original error.
+        }
+      }
+    }
+
+    private static StringCodec CreateStringCodec() =>
+      StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage)
+        .WithZipCryptoEncoding(Encoding.UTF8);
+
     private static ArchiveUpdateResult WriteArchive(
       FileInfo archiveFile,
       List<ArchiveSource> entries,
@@ -69,8 +125,7 @@ namespace DnZip
         throw new ArchiveOperationException(ZipExitCode.OutputError, $"Cannot create output archive '{archivePath}'. Check the output path and its parent directory.");
       }
 
-      var codec = StringCodec.FromCodePage(Encoding.GetEncoding("Shift_JIS").CodePage)
-        .WithZipCryptoEncoding(Encoding.UTF8);
+      var codec = CreateStringCodec();
       using var existing = OpenExistingArchive(archivePath);
       var existingDirectory = existing is null ? null : ReadExistingDirectory(existing, codec);
       if (existingDirectory is not null && entries.Count == 0) return new ArchiveUpdateResult([], [], false);
@@ -489,14 +544,17 @@ namespace DnZip
       zipStream.CloseEntry();
     }
 
-    private static ZipEntry CreateEntry(string entryPath, DateTime lastWriteTimeUtc, long size)
+    private static ZipEntry CreateEntry(string entryPath, DateTime lastWriteTimeUtc, long? size = null)
     {
       var entry = new ZipEntry(entryPath)
       {
         IsUnicodeText = !Ascii.IsValid(entryPath),
-        DateTime = lastWriteTimeUtc.ToLocalTime(),
-        Size = size
+        DateTime = lastWriteTimeUtc.ToLocalTime()
       };
+      if (size is { } entrySize)
+      {
+        entry.Size = entrySize;
+      }
 
       var seconds = new DateTimeOffset(lastWriteTimeUtc).ToUnixTimeSeconds();
       if (seconds is >= int.MinValue and <= int.MaxValue)

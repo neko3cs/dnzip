@@ -341,12 +341,68 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldReportMissingArgumentsWhenInvokedWithoutTerminal()
+    public async Task Cli_ShouldCompressStandardInputToStandardOutputInFilterMode()
     {
-      var result = await RunCli();
+      var input = System.Text.Encoding.UTF8.GetBytes("hello\n");
+
+      var result = await RunCliWithStandardInput(input);
+
+      result.ExitCode.ShouldBe(0, result.StandardError);
+      result.StandardError.ShouldContain("adding: -");
+      using var stream = new MemoryStream(result.StandardOutput);
+      using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+      var entry = archive.Entries.Single();
+      entry.FullName.ShouldBe("-");
+      using var entryStream = entry.Open();
+      using var extracted = new MemoryStream();
+      entryStream.CopyTo(extracted);
+      extracted.ToArray().ShouldBe(input);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldCreateValidZipForEmptyStandardInputInFilterMode()
+    {
+      var result = await RunCliWithStandardInput([]);
+
+      result.ExitCode.ShouldBe(0, result.StandardError);
+      result.StandardError.ShouldContain("adding: -");
+      using var stream = new MemoryStream(result.StandardOutput);
+      using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+      var entry = archive.Entries.Single();
+      entry.FullName.ShouldBe("-");
+      entry.Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Cli_ShouldPreserveBinaryDataInFilterMode()
+    {
+      var input = new byte[] { 0x00, 0x01, 0x0A, 0x0D, 0x0A, 0x7F, 0x80, 0xFE, 0xFF, 0x00 };
+
+      var result = await RunCliWithStandardInput(input);
+
+      result.ExitCode.ShouldBe(0, result.StandardError);
+      result.StandardError.ShouldContain("adding: -");
+      using var stream = new MemoryStream(result.StandardOutput);
+      using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+      var entry = archive.Entries.Single();
+      entry.FullName.ShouldBe("-");
+      using var entryStream = entry.Open();
+      using var extracted = new MemoryStream();
+      entryStream.CopyTo(extracted);
+      extracted.ToArray().ShouldBe(input);
+    }
+
+    [Theory]
+    [InlineData("-e")]
+    [InlineData("-r")]
+    [InlineData("-D")]
+    [InlineData("-rDe")]
+    public async Task Cli_ShouldRejectOptionsOnlyWithoutPositionalArguments(string option)
+    {
+      var result = await RunCli(option);
 
       result.ExitCode.ShouldBe(16, result.Output);
-      result.StandardError.ShouldContain("Specify an output archive and source paths");
+      result.StandardError.ShouldContain("Specify an output archive");
     }
 
     [Fact]
@@ -446,6 +502,38 @@ namespace DnZip.Tests
       await process.WaitForExitAsync();
       var standardError = await error;
       return (process.ExitCode, await output + standardError, standardError);
+    }
+
+    private async Task<(int ExitCode, byte[] StandardOutput, string StandardError)> RunCliWithStandardInput(
+      byte[] standardInput,
+      params string[] arguments)
+    {
+      var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+      {
+        WorkingDirectory = _workspace.RootPath,
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        UseShellExecute = false
+      };
+      startInfo.ArgumentList.Add(typeof(DnZipCommand).Assembly.Location);
+      foreach (var argument in arguments)
+      {
+        startInfo.ArgumentList.Add(argument);
+      }
+
+      using var process = Process.Start(startInfo)!;
+      using var outputBuffer = new MemoryStream();
+      var outputTask = process.StandardOutput.BaseStream.CopyToAsync(outputBuffer);
+      var errorTask = process.StandardError.ReadToEndAsync();
+      if (standardInput.Length > 0)
+      {
+        await process.StandardInput.BaseStream.WriteAsync(standardInput);
+      }
+
+      process.StandardInput.Close();
+      await Task.WhenAll(outputTask, errorTask, process.WaitForExitAsync());
+      return (process.ExitCode, outputBuffer.ToArray(), await errorTask);
     }
   }
 }
