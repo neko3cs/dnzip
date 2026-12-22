@@ -13,7 +13,7 @@ namespace DnZip.Tests
     [Theory]
     [InlineData("out", "out.zip")]
     [InlineData("out.backup", "out.backup")]
-    public async Task Cli_ShouldCreateArchiveWithExpectedExtension(string output, string expectedName)
+    public async Task 出力名の拡張子に応じてZIPのファイル名を決める(string output, string expectedName)
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "file content");
 
@@ -31,7 +31,7 @@ namespace DnZip.Tests
     [InlineData("out", "a.txt", "data", "--recurse-paths")]
     [InlineData("--recurse-paths", "out", "a.txt", "data")]
     [InlineData("out", "a.txt", "-r", "data")]
-    public async Task Cli_ShouldApplyRecursionToMultipleInputs(params string[] arguments)
+    public async Task 複数の入力パスすべてに再帰指定を適用する(params string[] arguments)
     {
       var nestedDirectory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "first file");
@@ -51,7 +51,7 @@ namespace DnZip.Tests
     [InlineData(false, true, "single.txt")]
     [InlineData(true, false, "data/", "data/a.txt", "data/empty/", "data/sub/", "data/sub/b.txt", "single.txt")]
     [InlineData(true, true, "data/a.txt", "data/sub/b.txt", "single.txt")]
-    public async Task Cli_ShouldIncludeExpectedEntriesForDirectoryOptions(
+    public async Task 再帰指定とディレクトリエントリ省略指定に応じて収録範囲を決める(
       bool recursePaths, bool noDirEntries, params string[] expectedEntries)
     {
       var nestedDirectory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
@@ -76,7 +76,7 @@ namespace DnZip.Tests
     [InlineData("././data/a.txt", "data/a.txt")]
     [InlineData(".//data/a.txt", "data/a.txt")]
     [InlineData("data/sub/../a.txt", "data/sub/../a.txt")]
-    public async Task Cli_ShouldPreserveRelativeHierarchy(string input, string entryName)
+    public async Task 相対パスの階層をエントリ名に保持する(string input, string entryName)
     {
       _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
       File.WriteAllText(Path.Combine(_workspace.RootPath, "data", "a.txt"), "source file");
@@ -89,7 +89,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldAcceptBundledRecursionAndDirectoryOptions()
+    public async Task 再帰とディレクトリエントリ省略の短縮オプションをまとめて指定できる()
     {
       var directory = _workspace.CreateSourceDirectory(Path.Combine("outer", "inner"));
       File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "nested");
@@ -102,7 +102,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldTreatOptionsAfterTerminatorAsLiteralPaths()
+    public async Task オプションの終端以降はオプションと同じ名前もパスとして扱う()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "-input.txt"), "dash");
       File.WriteAllText(Path.Combine(_workspace.RootPath, "-9"), "number");
@@ -115,7 +115,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldPreserveRepeatedSeparatorsInEntryName()
+    public async Task エントリ名で連続する区切り文字を保持する()
     {
       var directory = _workspace.CreateSourceDirectory("data");
       File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "source");
@@ -128,7 +128,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldKeepAbsolutePathHierarchyWithoutTheRoot()
+    public async Task 絶対パスはルートを除いて階層を保持する()
     {
       var directory = _workspace.CreateSourceDirectory(Path.Combine("data", "sub"));
       var input = Path.Combine(directory.FullName, "a.txt");
@@ -143,7 +143,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldDeduplicatePathsFoundByRecursionAndPassedExplicitly()
+    public async Task 再帰探索と明示指定で重複したパスを一度だけ収録する()
     {
       var directory = _workspace.CreateSourceDirectory("data");
       File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "source file");
@@ -160,7 +160,7 @@ namespace DnZip.Tests
     [InlineData(false, "data/a.txt", "./data/a.txt")]
     [InlineData(true, "data/a.txt", "./data/a.txt")]
     [InlineData(true, "data", "./data/a.txt", "-r", "-D")]
-    public async Task Cli_ShouldReportEntryNameCollisionWithoutChangingOutput(
+    public async Task エントリ名が衝突したらエラーを通知して出力先を変更しない(
       bool existingArchive, params string[] inputs)
     {
       var directory = _workspace.CreateSourceDirectory("data");
@@ -195,7 +195,7 @@ namespace DnZip.Tests
     [Theory]
     [InlineData("")]
     [InlineData("not a ZIP archive")]
-    public async Task Cli_ShouldPreserveExistingOutputWhenZipFormatIsInvalid(string contents)
+    public async Task 既存のZIPの形式が不正なら元の内容を保持する(string contents)
     {
       var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
       File.WriteAllText(archivePath, contents);
@@ -210,7 +210,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldPreserveZipWithAnInvalidLocalHeader()
+    public async Task ローカルヘッダーが不正な既存のZIPを変更しない()
     {
       var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
       File.WriteAllText(Path.Combine(_workspace.RootPath, "old.txt"), "old entry");
@@ -228,7 +228,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldCommitReadableInputsAndKeepOldEntryForLockedInput()
+    public async Task 読み取れる入力を反映しロック中の入力は既存エントリを保持する()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "old entry");
       var lockedPath = Path.Combine(_workspace.RootPath, "locked.txt");
@@ -253,7 +253,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldCommitEmptyZipWhenAllFoundFilesAreUnreadable()
+    public async Task 見つかったファイルがすべて読み取れない場合も空のZIPを確定する()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "locked.txt");
       File.WriteAllText(inputPath, "source content");
@@ -268,7 +268,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldWarnAboutMissingInputAndArchiveExistingFile()
+    public async Task 存在しない入力を警告して存在するファイルを収録する()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
 
@@ -287,7 +287,7 @@ namespace DnZip.Tests
     [InlineData(false, "empty")]
     [InlineData(true, "missing.txt")]
     [InlineData(true, "empty")]
-    public async Task Cli_ShouldLeaveOutputUntouchedWhenNoEntriesMatch(bool existingArchive, string input)
+    public async Task 収録対象がなければ出力先を変更しない(bool existingArchive, string input)
     {
       _workspace.CreateSourceDirectory("empty");
       var archivePath = Path.Combine(_workspace.RootPath, "out.zip");
@@ -315,7 +315,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldReportOutputErrorWhenParentDirectoryDoesNotExist()
+    public async Task 出力先の親ディレクトリが存在しなければ出力エラーを通知する()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
 
@@ -327,7 +327,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldReportReadErrorWhenExistingArchiveCannotBeOpened()
+    public async Task 既存のZIPを開けなければ読み取りエラーを通知する()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
       var create = await RunCli("out", "a.txt");
@@ -342,7 +342,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldCompressStandardInputToStandardOutputInFilterMode()
+    public async Task フィルタモードで標準入力を圧縮して標準出力へ書き出す()
     {
       var input = Encoding.UTF8.GetBytes("hello\n");
 
@@ -361,7 +361,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldCreateValidZipForEmptyStandardInputInFilterMode()
+    public async Task フィルタモードで標準入力が空ならサイズゼロのエントリを収録する()
     {
       var result = await RunCliWithStandardInput([]);
 
@@ -375,7 +375,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldPreserveBinaryDataInFilterMode()
+    public async Task フィルタモードでバイナリデータを変換せずに収録する()
     {
       var input = new byte[] { 0x00, 0x01, 0x0A, 0x0D, 0x0A, 0x7F, 0x80, 0xFE, 0xFF, 0x00 };
 
@@ -398,7 +398,7 @@ namespace DnZip.Tests
     [InlineData("-r")]
     [InlineData("-D")]
     [InlineData("-rDe")]
-    public async Task Cli_ShouldRejectOptionsOnlyWithoutPositionalArguments(string option)
+    public async Task 位置引数がなくオプションだけなら引数誤りとする(string option)
     {
       var result = await RunCli(option);
 
@@ -407,7 +407,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldReportPasswordErrorWhenStreamsAreRedirected()
+    public async Task 入出力のリダイレクト時に暗号化を指定するとパスワードエラーを通知する()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source content");
 
@@ -419,7 +419,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldKeepEntriesFromConcurrentUpdates()
+    public async Task 同じZIPを同時に更新しても両方のエントリが残る()
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "original.txt"), "original");
       File.WriteAllText(Path.Combine(_workspace.RootPath, "first.txt"), "first update");
@@ -441,7 +441,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Cli_ShouldExcludeOutputArchiveFromExplicitAndRecursiveInputs()
+    public async Task 明示指定と再帰探索の両方で出力先のZIPを収録対象から除外する()
     {
       var data = _workspace.CreateSourceDirectory("data");
       File.WriteAllText(Path.Combine(data.FullName, "old.txt"), "old entry");
@@ -463,7 +463,7 @@ namespace DnZip.Tests
     [InlineData("--archive-file-path")]
     [InlineData("--source-paths")]
     [InlineData("-9")]
-    public async Task Cli_ShouldRejectUnsupportedOptionsAfterSourcePaths(string option)
+    public async Task 入力パスの後でも未対応のオプションを拒否する(string option)
     {
       File.WriteAllText(Path.Combine(_workspace.RootPath, "a.txt"), "source file");
       File.WriteAllText(Path.Combine(_workspace.RootPath, option), "option is also a file name");

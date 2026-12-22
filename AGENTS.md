@@ -96,7 +96,8 @@ Do not re-introduce a single large test file that mixes unrelated test classes o
 
 ### Naming
 
-- Classes, interfaces, methods: `PascalCase`
+- Classes, interfaces, and non-test methods (including test helpers): English `PascalCase`
+- Name xUnit `[Fact]` and `[Theory]` methods in Japanese. Use the terminology in `docs/` to describe the condition and expected result in the method name itself.
 - Parameters and locals: `camelCase`
 - Private fields: `_camelCase`
 

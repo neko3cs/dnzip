@@ -9,7 +9,7 @@ namespace DnZip.Tests
   public sealed class ZipCentralDirectoryTests
   {
     [Fact]
-    public void Merge_ShouldReadZip64AndPreserveCommentAndLocalRecords()
+    public void ZIP64を読み込んでコメントとローカルレコードを保持したまま結合する()
     {
       using var original = CreateArchive("original.bin", 42, "original comment");
       using var zip64Original = AddZip64EndRecord(original);
@@ -31,7 +31,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Merge_ShouldWriteZip64LocatorWhenDirectoryStartsBeyondFourGiB()
+    public void 中央ディレクトリの開始位置が4GiBを超えたらZIP64ロケーターを書き込む()
     {
       const long start = (long)uint.MaxValue + 1024;
       using var original = CreateArchive("original.bin", 42, "saved");

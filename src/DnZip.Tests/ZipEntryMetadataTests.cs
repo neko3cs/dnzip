@@ -10,7 +10,7 @@ namespace DnZip.Tests
     private readonly TestWorkspace _workspace = new();
 
     [Fact]
-    public void CreateArchive_ShouldUseUnicodeFlagOnlyForNonAsciiNamesAndRecordUtcModificationTime()
+    public void 非ASCII名だけにUnicodeフラグを設定し最終更新日時をUTCで記録する()
     {
       var ascii = Path.Combine(_workspace.RootPath, "a.txt");
       var japanese = Path.Combine(_workspace.RootPath, "日本語.txt");
@@ -47,7 +47,7 @@ namespace DnZip.Tests
     [InlineData(-1L, true)]
     [InlineData(2147483647L, true)]
     [InlineData(2147483648L, false)]
-    public void CreateArchive_ShouldEncodeOnlyTimestampsWithinSignedUnixRange(long seconds, bool expected)
+    public void 符号付きUnix時刻の範囲内にある日時だけを符号化する(long seconds, bool expected)
     {
       var input = new FileInfo(Path.Combine(_workspace.RootPath, "time.txt"));
       File.WriteAllText(input.FullName, "timestamp");
