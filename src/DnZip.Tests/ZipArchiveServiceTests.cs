@@ -17,7 +17,7 @@ namespace DnZip.Tests
     private readonly ZipArchiveService _archiveService = new();
 
     [Fact]
-    public void CreateArchive_ShouldIncludeExplicitFile_WhenRecursePathsIsFalse()
+    public void 再帰指定がなくても明示したファイルを収録する()
     {
       var testFile = Path.Combine(_workspace.RootPath, "test.txt");
       File.WriteAllText(testFile, "hello world");
@@ -41,7 +41,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldOnlyIncludeDirectoryEntry_WhenRecursePathsIsFalse()
+    public void 再帰指定がなければ指定したディレクトリのエントリだけを収録する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_flat");
       var subDirectory = Directory.CreateDirectory(Path.Combine(sourceDirectory.FullName, "subdir"));
@@ -63,7 +63,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldOmitDirectoryEntryForCurrentDirectory()
+    public void カレントディレクトリ自身のエントリを省略する()
     {
       var archivePath = Path.Combine(_workspace.RootPath, "current.zip");
 
@@ -78,7 +78,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldIncludeSubdirectories_WhenRecursePathsIsTrue()
+    public void 再帰指定時はサブディレクトリも収録する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_recurse");
       var subDirectory = Directory.CreateDirectory(Path.Combine(sourceDirectory.FullName, "subdir"));
@@ -113,7 +113,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldOmitDirectoryEntries_WhenNoDirEntriesIsTrue()
+    public void ディレクトリエントリの省略指定時はファイルだけを収録する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_recurse");
       var subDirectory = Directory.CreateDirectory(Path.Combine(sourceDirectory.FullName, "subdir"));
@@ -135,7 +135,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldSkipEmptyDirectories_WhenNoDirEntriesIsTrue()
+    public void ディレクトリエントリの省略指定時は空のディレクトリを収録しない()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_empty");
       Directory.CreateDirectory(Path.Combine(sourceDirectory.FullName, "empty"));
@@ -152,7 +152,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldIncludeMultipleFilesAndDirectories()
+    public void 複数のファイルとディレクトリをまとめて収録する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("data");
       File.WriteAllText(Path.Combine(sourceDirectory.FullName, "inside.txt"), "inside");
@@ -174,7 +174,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldEncryptEntries_WhenPasswordIsProvided()
+    public void パスワード指定時はエントリを暗号化する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source_encrypted");
       File.WriteAllText(Path.Combine(sourceDirectory.FullName, "secret.txt"), "very secret");
@@ -196,7 +196,7 @@ namespace DnZip.Tests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CreateArchive_ShouldRejectInvalidZipWithoutChangingOutputOrLeavingTemporaryFiles(bool corruptLocalHeader)
+    public void 不正なZIPを拒否して出力先を変更せず一時ファイルも残さない(bool corruptLocalHeader)
     {
       var source = new FileInfo(Path.Combine(_workspace.RootPath, "input.txt"));
       var output = new FileInfo(Path.Combine(_workspace.RootPath, "invalid.zip"));
@@ -226,7 +226,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldRejectConflictingEntryNamesBeforeReplacingOutput()
+    public void 出力先を置換する前にエントリ名の衝突を検出する()
     {
       var original = new FileInfo(Path.Combine(_workspace.RootPath, "original.txt"));
       var replacement = new FileInfo(Path.Combine(_workspace.RootPath, "replacement.txt"));
@@ -251,7 +251,7 @@ namespace DnZip.Tests
     [Theory]
     [InlineData(FileShare.None, (int)ZipExitCode.ReadError)]
     [InlineData(FileShare.Read, (int)ZipExitCode.OutputError)]
-    public void CreateArchive_ShouldLeaveOriginalZipIntactWhenOutputIsLocked(FileShare sharing, int exitCode)
+    public void 出力先のロックで更新できない場合は元のZIPを保持する(FileShare sharing, int exitCode)
     {
       if (sharing == FileShare.Read && !OperatingSystem.IsWindows()) return;
 
@@ -282,7 +282,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldWarnForLockedInputAndLeaveOriginalEntryUntouched()
+    public void 入力がロックされていれば警告して既存エントリを保持する()
     {
       var source = new FileInfo(Path.Combine(_workspace.RootPath, "input.txt"));
       var output = new FileInfo(Path.Combine(_workspace.RootPath, "existing.zip"));
@@ -307,7 +307,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldWriteAndVerifyLargeDeflatedFileAndRemoveScratchFile()
+    public void 大きなファイルをDeflateで圧縮して読み戻せて作業ファイルが残らない()
     {
       var source = new FileInfo(Path.Combine(_workspace.RootPath, "large.bin"));
       using (var input = source.Create())
@@ -330,7 +330,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldApplyInfoZipStoredSuffixesCaseSensitively()
+    public void Storedを選ぶ拡張子はInfoZIPと同じく大文字と小文字を区別する()
     {
       var extensions = new[] { ".Z", ".zip", ".zoo", ".arc", ".lzh", ".arj", ".ZIP", ".z", ".gz" };
       var content = new string('a', 8192);
@@ -361,7 +361,7 @@ namespace DnZip.Tests
     [InlineData("78", CompressionMethod.Stored)]
     [InlineData("0000000000", CompressionMethod.Stored)]
     [InlineData("0908020909020c08070d05020006030a0d0606090d070c0f000d0b03020b050100090a", CompressionMethod.Deflated)]
-    public void CreateArchive_ShouldMatchInfoZipNearTheSizeCrossover(string hex, CompressionMethod expectedMethod)
+    public void 圧縮後のサイズが元のサイズに近い場合もInfoZIPと同じ圧縮方式を選ぶ(string hex, CompressionMethod expectedMethod)
     {
       var bytes = Convert.FromHexString(hex);
       var file = new FileInfo(Path.Combine(_workspace.RootPath, "source.bin"));
@@ -384,7 +384,7 @@ namespace DnZip.Tests
     [InlineData(32769, CompressionMethod.Stored)]
     [InlineData(33000, CompressionMethod.Deflated)]
     [InlineData(1000000, CompressionMethod.Deflated)]
-    public void CreateArchive_ShouldMatchInfoZipWhenIncompressibleDataFillsTheBlock(
+    public void 圧縮しにくいデータでブロックが埋まってもInfoZIPと同じ圧縮方式を選ぶ(
       int size, CompressionMethod expectedMethod)
     {
       var bytes = new byte[size];
@@ -409,7 +409,7 @@ namespace DnZip.Tests
     [InlineData("tiny.txt", 1, CompressionMethod.Stored)]
     [InlineData("original.zip", 100000, CompressionMethod.Stored)]
     [InlineData("long.txt", 100000, CompressionMethod.Deflated)]
-    public void CreateArchive_ShouldReadBackEncryptedEntriesWithEitherCompressionMethod(
+    public void DeflateとStoredのどちらでも暗号化したエントリを読み戻せる(
       string name, int size, CompressionMethod expectedMethod)
     {
       var content = new string('a', size);
@@ -429,7 +429,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldUseUtf8ForNewZipCryptoPasswords()
+    public void 新規のZipCryptoパスワードをUTF8で符号化する()
     {
       const string password = "テスト🔑";
       var file = new FileInfo(Path.Combine(_workspace.RootPath, "a.txt"));
@@ -444,7 +444,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldKeepUnspecifiedEntriesAndReplaceMatchingEntry()
+    public void 指定のないエントリを保持して同名のエントリを置換する()
     {
       var output = Path.Combine(_workspace.RootPath, "output.zip");
       using (var zip = new ZipOutputStream(File.Create(output)))
@@ -484,7 +484,7 @@ namespace DnZip.Tests
     [InlineData(0, false)]
     [InlineData(0, true)]
     [InlineData(256, false)]
-    public void CreateArchive_ShouldKeepOriginalPasswordForUnspecifiedEncryptedEntry(int aesKeySize, bool infoZipStored)
+    public void 指定のない暗号化済みエントリは元のパスワードで開ける(int aesKeySize, bool infoZipStored)
     {
       var output = Path.Combine(_workspace.RootPath, "mixed-passwords.zip");
       using (var zip = new ZipOutputStream(File.Create(output)) { Password = "old-password" })
@@ -531,7 +531,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldPreserveUnspecifiedDuplicateEntriesFromOlderArchives()
+    public void 既存のZIPにある指定のない同名エントリをすべて保持する()
     {
       var output = Path.Combine(_workspace.RootPath, "legacy.zip");
       using (var zip = new ZipOutputStream(File.Create(output)))
@@ -559,7 +559,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldThrow_WhenArchiveDirectoryDoesNotExist()
+    public void 出力先の親ディレクトリが存在しなければ例外を送出する()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "missing", "output.zip");
@@ -576,7 +576,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateArchive_ShouldThrowOutputError_WhenArchivePathIsAnExistingDirectory()
+    public void 出力先が既存のディレクトリなら出力エラーとする()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var existingDirectory = _workspace.CreateSourceDirectory("existing_dir");
@@ -594,7 +594,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateStreamArchive_ShouldCompressInputToDashEntryWithDataDescriptorOnNonSeekableOutput()
+    public void シークできない出力にはデータ記述子を使いハイフン名のエントリに圧縮する()
     {
       var inputBytes = Encoding.UTF8.GetBytes("hello filter mode\n");
       using var input = new MemoryStream(inputBytes);
@@ -636,7 +636,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateStreamArchive_ShouldCreateValidEmptyEntryWhenInputIsEmpty()
+    public void 入力ストリームが空ならサイズゼロのエントリを作成する()
     {
       using var input = new MemoryStream([]);
       using var rawOutput = new MemoryStream();
@@ -658,7 +658,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateStreamArchive_ShouldPreserveArbitraryBinaryBytes()
+    public void ストリーム圧縮で任意のバイト列を保持する()
     {
       var binaryData = new byte[] { 0x00, 0x01, 0x0A, 0x0D, 0x0A, 0x7F, 0x80, 0xFE, 0xFF, 0x00 };
       using var input = new MemoryStream(binaryData);
@@ -679,7 +679,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateStreamArchive_ShouldThrowReadErrorWhenInputFails()
+    public void 入力ストリームの読み取りに失敗したら読み取りエラーとする()
     {
       using var input = new FailingStream(failOnRead: true, failOnWrite: false);
       using var output = new MemoryStream();
@@ -692,7 +692,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CreateStreamArchive_ShouldThrowWriteErrorWhenOutputFails()
+    public void 出力ストリームへの書き込みに失敗したら書き込みエラーとする()
     {
       using var input = new MemoryStream(Encoding.UTF8.GetBytes("hello"));
       using var output = new FailingStream(failOnRead: false, failOnWrite: true);

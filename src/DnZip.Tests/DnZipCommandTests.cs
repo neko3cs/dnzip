@@ -13,7 +13,7 @@ namespace DnZip.Tests
     private readonly TestWorkspace _workspace = new();
 
     [Fact]
-    public void PrepareArguments_ShouldGroupOptionsBeforePathsAndRespectTerminator()
+    public void オプションの終端を守りながらパスの前にオプションをまとめる()
     {
       var args = new[] { "out", "./-", "-rD", "--encrypt", "--", "-literal", "--help", "-9", "other" };
 
@@ -32,7 +32,7 @@ namespace DnZip.Tests
     [InlineData("--encrypt", "Specify an output archive.")]
     [InlineData("--recurse-paths", "Specify an output archive.")]
     [InlineData("--no-dir-entries", "Specify an output archive.")]
-    public void PrepareArguments_ShouldRejectUnsupportedNumericOptionsAndMissingOutput(string value, string message)
+    public void 未対応の数値オプションまたは出力先の省略を引数誤りとする(string value, string message)
     {
       var error = Should.Throw<ArchiveOperationException>(() => DnZipCommand.PrepareArguments([value]));
 
@@ -44,19 +44,19 @@ namespace DnZip.Tests
     [InlineData("-h")]
     [InlineData("--help")]
     [InlineData("--version")]
-    public void PrepareArguments_ShouldAllowHelpAndVersionWithoutOutputArchive(string option)
+    public void 出力先を省略してもヘルプとバージョンの指定を受け付ける(string option)
     {
       DnZipCommand.PrepareArguments([option]).ShouldBe([option]);
     }
 
     [Fact]
-    public void PrepareArguments_ShouldReturnEmptyForEmptyArguments()
+    public void 引数が空なら空の引数列を返す()
     {
       DnZipCommand.PrepareArguments([]).ShouldBeEmpty();
     }
 
     [Fact]
-    public void CompressStream_ShouldDelegateToArchiveServiceAndReportAddingToStandardError()
+    public void ストリーム圧縮をZIP生成サービスに依頼し追加を標準エラー出力に通知する()
     {
       var archiveService = new FakeArchiveService();
       var command = CreateCommand(archiveService: archiveService);
@@ -85,7 +85,7 @@ namespace DnZip.Tests
     [Theory]
     [InlineData((int)ZipExitCode.ReadError, "Cannot read standard input")]
     [InlineData((int)ZipExitCode.WriteError, "Cannot write ZIP archive to standard output")]
-    public void CompressStream_ShouldReturnExitCodeFromArchiveOperationException(int expectedCode, string message)
+    public void ストリーム圧縮でZIP操作例外が発生したら例外の終了コードを返す(int expectedCode, string message)
     {
       var archiveService = new FakeArchiveService
       {
@@ -112,7 +112,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CompressStream_ShouldReturnWriteErrorForUnexpectedException()
+    public void ストリーム圧縮で予期しない例外が発生したら書き込みエラーを返す()
     {
       var archiveService = new FakeArchiveService
       {
@@ -139,7 +139,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldPassTheOriginalSourceSpellingForDiagnostics()
+    public void 診断用に入力パスの元の表記を渡す()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
       File.WriteAllText(inputPath, "source");
@@ -167,7 +167,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnError_WhenArchivePathIsEmpty()
+    public void 出力先のパスが空なら終了コード16を返す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var command = CreateCommand();
@@ -189,7 +189,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnError_WhenSourcePathListIsEmpty()
+    public void 入力パスの一覧が空なら終了コード12を返す()
     {
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
       var command = CreateCommand();
@@ -212,7 +212,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldWarnAndReturnNothingToDo_WhenSourcePathIsEmptyString()
+    public void 入力パスが空文字列なら警告して終了コード12を返す()
     {
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
       var command = CreateCommand();
@@ -238,7 +238,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReportOutputError_WhenArchivePathContainsInvalidCharacters()
+    public void 出力先のパスに無効な文字があれば出力エラーを返す()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
       File.WriteAllText(inputPath, "source");
@@ -261,7 +261,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReportUnreadableWarningAndReturnUnreadableInputs()
+    public void 読み取り不能な入力があれば警告して終了コード18を返す()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
       File.WriteAllText(inputPath, "source");
@@ -289,7 +289,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldAppendZipExtensionAndReportAddedAndUpdatedEntries()
+    public void 拡張子zipを補い追加と置換を区別して通知する()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
       File.WriteAllText(inputPath, "source");
@@ -318,7 +318,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnSuccess_WhenOnlyUpdatedEntriesExist()
+    public void 既存エントリの置換だけでも正常終了する()
     {
       var inputPath = Path.Combine(_workspace.RootPath, "input.txt");
       File.WriteAllText(inputPath, "source");
@@ -334,7 +334,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldDecodeEscapedOperands()
+    public void エスケープされた出力先と入力パスを元に戻す()
     {
       var dashFile = Path.Combine(_workspace.RootPath, "-dash.txt");
       File.WriteAllText(dashFile, "dash");
@@ -354,7 +354,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnError_WhenSourcePathDoesNotExist()
+    public void 入力パスが存在しなければ終了コード12を返す()
     {
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
       var missingPath = Path.Combine(_workspace.RootPath, "missing");
@@ -379,7 +379,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldDelegateToArchiveService_WhenInputIsValid()
+    public void 有効な入力をZIP生成サービスに渡す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "output.zip");
@@ -405,7 +405,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldDelegateAllSourcePaths_WhenMultipleInputsAreProvided()
+    public void 複数の入力パスをすべてZIP生成サービスに渡す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var sourceFile = Path.Combine(_workspace.RootPath, "single.txt");
@@ -426,7 +426,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldPassPasswordToArchiveService_WhenEncryptionIsEnabled()
+    public void 暗号化指定時は確認済みのパスワードをZIP生成サービスに渡す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "encrypted.zip");
@@ -443,7 +443,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldPassNoDirEntriesToArchiveService_WhenOptionIsEnabled()
+    public void ディレクトリエントリの省略指定をZIP生成サービスに渡す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "nodir.zip");
@@ -458,7 +458,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnError_WhenPasswordVerificationFails()
+    public void パスワードの確認に失敗したら終了コード16を返す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "password-mismatch.zip");
@@ -483,7 +483,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Compress_ShouldReturnError_WhenArchiveServiceThrows()
+    public void ZIP生成サービスで予期しない例外が発生したら終了コード14を返す()
     {
       var sourceDirectory = _workspace.CreateSourceDirectory("source");
       var archivePath = Path.Combine(_workspace.RootPath, "throws.zip");
@@ -511,7 +511,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void TryGetPassword_ShouldRejectEmptyPasswordBeforeConfirmation()
+    public void 空のパスワードは確認入力の前に拒否する()
     {
       var prompt = new FakePasswordPrompt(string.Empty);
       var command = CreateCommand(prompt);
@@ -524,7 +524,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void TryGetPassword_ShouldReturnFalse_WhenPasswordsDoNotMatch()
+    public void 確認入力が一致しなければパスワードを受け付けない()
     {
       var prompt = new FakePasswordPrompt("first", "second");
       var command = CreateCommand(prompt);
@@ -537,7 +537,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void TryGetPassword_ShouldReturnTrue_WhenPasswordsMatch()
+    public void 確認入力が一致したらパスワードを返す()
     {
       var prompt = new FakePasswordPrompt("same-password", "same-password");
       var command = CreateCommand(prompt);

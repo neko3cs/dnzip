@@ -10,7 +10,7 @@ namespace DnZip.Tests
     [InlineData(16, 2, 1402)]
     [InlineData(17, 2, 2250)]
     [InlineData(18, 2, 3620)]
-    public void GetEncodedSize_ShouldLimitHuffmanCodesForHighlySkewedLiteralCounts(
+    public void リテラルの出現回数が極端に偏ってもハフマン符号長を制限する(
       int symbols, int secondCount, int expected)
     {
       // A single dynamic block measured with zlib's Huffman-only strategy.
@@ -40,7 +40,7 @@ namespace DnZip.Tests
     [InlineData(4096, 2048, 1, 20000, false)]
     [InlineData(4096, 8, 32768, 8228, false)]
     [InlineData(4096, 8, 32768, 8230, true)]
-    public void WouldFlushEarly_ShouldAccountForTokenBoundaryAndMatchBits(
+    public void トークン数の境界と一致部分の符号化ビット数から早期出力を判定する(
       int tokens, int matches, int distance, int inputLength, bool expected)
     {
       var block = new DeflateBlockSize();

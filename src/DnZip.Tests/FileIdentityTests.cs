@@ -8,7 +8,7 @@ namespace DnZip.Tests
     private readonly TestWorkspace _workspace = new();
 
     [Fact]
-    public void CreateArchive_ShouldExcludeHardLinkToDestination()
+    public void 出力先へのハードリンクを収録対象から除外する()
     {
       if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
 
@@ -36,7 +36,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Read_ShouldDistinguishSeparateFilesWithIdenticalContents()
+    public void 内容が同じでも別のファイルを識別する()
     {
       if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
 

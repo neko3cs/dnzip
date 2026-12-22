@@ -16,7 +16,7 @@ namespace DnZip.Tests
     [InlineData("--", (int)ZipExitCode.InvalidArguments)]
     [InlineData("-e", (int)ZipExitCode.InvalidArguments)]
     [InlineData("--help", 0)]
-    public async Task Main_ShouldReturnCliExitCode(string argument, int expected)
+    public async Task CLI引数に応じた終了コードを返す(string argument, int expected)
     {
       using var consoleError = new StringWriter();
       var originalError = Console.Error;
@@ -39,7 +39,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Main_ShouldReturnCommandExitCodeWhenNoInputMatches()
+    public async Task 入力に一致する対象がなければコマンドの終了コードを返す()
     {
       using var workspace = new TestWorkspace();
       var output = Path.Combine(workspace.RootPath, "out.zip");
@@ -57,7 +57,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task Main_ShouldRejectPasswordPromptOnRedirectedStreams()
+    public async Task 入出力のリダイレクト時はパスワード入力を拒否する()
     {
       if (!Console.IsInputRedirected && !Console.IsOutputRedirected) return;
 
@@ -79,7 +79,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task RunAsync_ShouldRunFilterModeWhenNoArgumentsAndOutputIsRedirected()
+    public async Task 引数なしで標準出力がリダイレクトされていればフィルタモードで実行する()
     {
       var inputBytes = Encoding.UTF8.GetBytes("hello\n");
       var outputBuffer = new MemoryStream();
@@ -110,7 +110,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task RunAsync_ShouldShowHelpWhenNoArgumentsAndOutputIsInteractive()
+    public async Task 引数なしで標準出力が対話端末なら使用方法を表示する()
     {
       var streamsOpened = false;
       var savedExitCode = Environment.ExitCode;
@@ -141,7 +141,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task RunAsync_ShouldReturnReadErrorWhenStandardInputCannotBeOpened()
+    public async Task 標準入力を開けなければ読み取りエラーを返す()
     {
       using var consoleError = new StringWriter();
       var originalError = Console.Error;
@@ -167,7 +167,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public async Task RunAsync_ShouldReturnWriteErrorWhenStandardOutputCannotBeOpened()
+    public async Task 標準出力を開けなければ書き込みエラーを返す()
     {
       using var consoleError = new StringWriter();
       var originalError = Console.Error;

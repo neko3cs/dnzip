@@ -17,7 +17,7 @@ namespace DnZip.Tests
     [InlineData(4294967298L, false, true, true)]
     [InlineData(30, true, false, false)]
     [InlineData(4294967299L, true, true, true)]
-    public void Write_ShouldPreserveEntryMetadataAndRelocateStandardAndZip64Offsets(
+    public void エントリのメタデータを保持して通常形式とZIP64のオフセットを書き換える(
       long newOffset, bool oldZip64Offset, bool expandedSize, bool compressedSize)
     {
       var record = CreateCentralRecord(oldZip64Offset, expandedSize, compressedSize);
@@ -54,7 +54,7 @@ namespace DnZip.Tests
     [InlineData(4294967295L, false, 20, 45)]
     [InlineData(4294967295L, false, 63, 63)]
     [InlineData(4294967295L, true, 28, 28)]
-    public void CopyLocalRecord_ShouldUpdateOnlyVersionWhenItNeedsANewZip64Offset(
+    public void 新たにZIP64オフセットが必要な場合はローカルレコードのバージョンだけを更新する(
       long position, bool oldZip64Offset, ushort oldVersion, ushort expectedVersion)
     {
       var data = CreateLocalRecord(8, 2, 3, 7);
@@ -71,7 +71,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void CopyLocalRecord_ShouldReportReadErrorWhenSourceEndsBeforeRecord()
+    public void ローカルレコードの途中でコピー元が終われば読み取りエラーとする()
     {
       var data = CreateLocalRecord(8, 2, 3, 7);
       var entry = new ZipCentralDirectoryEntry("file.txt", 8, 7, CreateCentralRecord(false, false, false));
@@ -87,7 +87,7 @@ namespace DnZip.Tests
     }
 
     [Fact]
-    public void Write_ShouldRejectSaturatedOffsetWithNoZip64ExtraField()
+    public void オフセットが上限値でZIP64拡張フィールドがなければ拒否する()
     {
       var record = CreateCentralRecord(false, false, false);
       BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(42), uint.MaxValue);
@@ -103,7 +103,7 @@ namespace DnZip.Tests
     [InlineData(8, 45, false)]
     [InlineData(-1, 45, false)]
     [InlineData(7, 44, false)]
-    public void ValidateLocalRecord_ShouldCheckTheFullHeaderAndDataRange(long payloadSize, long end, bool valid)
+    public void ローカルヘッダーとデータの全体が範囲内に収まるか検証する(long payloadSize, long end, bool valid)
     {
       var entry = new ZipCentralDirectoryEntry("file.txt", 3, payloadSize, CreateCentralRecord(false, false, false));
       using var input = new MemoryStream(CreateLocalRecord(3, 2, 3, 8));

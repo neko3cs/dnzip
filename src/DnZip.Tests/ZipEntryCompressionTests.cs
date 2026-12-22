@@ -6,7 +6,7 @@ namespace DnZip.Tests
   public sealed class ZipEntryCompressionTests
   {
     [Fact]
-    public void GetSingleBlockSize_ShouldMatchInfoZipForFixedAndDynamicTrees()
+    public void 固定木と動的木のどちらでも単一ブロックのサイズがInfoZIPと一致する()
     {
       var lengths = new[] { 19, 35, 55, 92, 191, 509, 997 };
       var alphabets = new[] { 1, 2, 3, 4, 5, 8, 12, 16, 24, 32, 64, 96, 128, 160, 192, 224, 256 };
